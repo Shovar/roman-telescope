@@ -41,3 +41,22 @@ def nearest_objects(objs, injected):
         d2 = (objs["x"] - inj.x) ** 2 + (objs["y"] - inj.y) ** 2
         out.append(objs.loc[d2.idxmin()])
     return out
+
+
+def make_objects(n: int, seed: int = 0):
+    """Plausible object table with oids 0..n-1 for scoring tests."""
+    import pandas as pd
+
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame(
+        {
+            "oid": np.arange(n, dtype=np.int64),
+            "x": rng.uniform(0, 3000, n),
+            "y": rng.uniform(0, 3000, n),
+            "npix": rng.integers(20, 400, n),
+            "C": rng.normal(1.2, 0.3, n),
+            "A": rng.normal(0.4, 0.2, n),
+            "S": rng.normal(0.3, 0.1, n),
+            "ellipticity": rng.uniform(0.0, 0.8, n),
+        }
+    )
