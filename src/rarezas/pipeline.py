@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 
 from .config import RunPaths, new_run
+from .cutout import cutout_all
 from .detect import detect_all
 from .filtering import apply_filters, assign_oids, dedupe
 from .ingest import Tile, ingest
@@ -17,7 +18,7 @@ class PipelineError(Exception):
     """A pipeline step cannot run."""
 
 
-STEPS: tuple[str, ...] = ("ingest", "detect", "dedupe", "filter", "ids")
+STEPS: tuple[str, ...] = ("ingest", "detect", "dedupe", "filter", "ids", "cutout")
 
 
 def _image_size(run: RunPaths) -> tuple[int, int]:
@@ -97,6 +98,11 @@ def run_pipeline(
             kept = assign_oids(read_objects(run))
             write_objects(kept, run)
             note = f"objects={len(kept)}"
+        elif step == "cutout":
+            if not run.objects.exists():
+                raise PipelineError("ejecuta antes detect")
+            cutout_all(image, run, cfg)
+            note = f"cutouts={len(read_objects(run))}"
         else:  # pragma: no cover - STEPS is closed
             raise PipelineError(f"paso no implementado: {step}")
         _log(run, step, perf_counter() - started, note)
