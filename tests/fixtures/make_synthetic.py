@@ -138,7 +138,7 @@ def _injected_specs(width: int, height: int):
         ("ring", 0.60 * width, 0.833 * height, 20.0, {"radius": 18.0, "width": 3.5}),
         ("merger", 0.167 * width, 0.767 * height, 20.0, {"re": 10.0}),
         ("arc", 0.833 * width, 0.633 * height, 28.0, {"radius": 24.0, "width": 4.0}),
-        ("compact", 0.40 * width, 0.233 * height, 14.0, {"re": 4.0}),
+        ("compact", 0.40 * width, 0.233 * height, 14.0, {"re": 6.0}),
     ]
 
 
@@ -165,9 +165,9 @@ def _draw_injected(canvas, kind, cx, cy, radius, amp, tint, rng, extra, idx) -> 
                 tint=tint,
             )
     elif kind == "compact":
-        # Real point sources are PSF-convolved: a bare 5-sigma spike is a single
-        # pixel and SEP's minarea=5 is right to discard it.
-        _add_gaussian(canvas, cx, cy, sigma=1.05, amp=amp, tint=tint)
+        # A small edge-on disk, not a PSF: an exponential (n=1) elliptical profile
+        # has flux/peak well above 1.3*fwhm^2, so the star filter keeps it.
+        _add_sersic(canvas, cx, cy, extra["re"], 1.0, amp, 0.6, 0.8, tint)
 
 
 def make_scene(seed: int = 42, width: int = 3000, height: int = 3000) -> SyntheticScene:

@@ -21,3 +21,14 @@ def synthetic_image(synthetic_scene):
 
     png, _ = save_scene(synthetic_scene, GENERATED)
     return png
+
+
+@pytest.fixture(scope="session")
+def synthetic_run(synthetic_image, tmp_path_factory):
+    from rarezas.config import load_config
+    from rarezas.pipeline import run_pipeline
+
+    runs_dir = tmp_path_factory.mktemp("runs")
+    return run_pipeline(
+        synthetic_image, load_config(), run_id="synthetic", runs_dir=runs_dir
+    )

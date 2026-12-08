@@ -64,7 +64,7 @@ def dedupe(dets: pd.DataFrame, radius: float) -> pd.DataFrame:
 
     npix = dets["npix"].to_numpy() if "npix" in dets else np.zeros(n)
     flags = (
-        dets["flags"].to_numpy(dtype=np.int32)
+        dets["flags"].to_numpy(dtype=np.int32).copy()
         if "flags" in dets
         else np.zeros(n, dtype=np.int32)
     )
@@ -138,3 +138,14 @@ def apply_filters(dets: pd.DataFrame, width: int, height: int, cfg: dict) -> pd.
     if len(out) > fc["max_objects"]:
         out = out.sort_values("flux", ascending=False).head(fc["max_objects"])
     return out.reset_index(drop=True)
+
+
+def assign_oids(dets: pd.DataFrame) -> pd.DataFrame:
+    """Assign oids by on-sky position: round to 0.1 px, sort by (y, x)."""
+    out = dets.copy()
+    key = pd.DataFrame({"ry": out["y"].round(1), "rx": out["x"].round(1)})
+    order = key.sort_values(["ry", "rx"], kind="mergesort").index
+    out = out.loc[order].reset_index(drop=True)
+    out["oid"] = np.arange(len(out), dtype=np.int64)
+    columns = ["oid"] + [c for c in out.columns if c != "oid"]
+    return out[columns]

@@ -8,15 +8,24 @@ from time import perf_counter
 
 from .config import RunPaths, new_run
 from .detect import detect_all
+from .filtering import apply_filters, assign_oids, dedupe
 from .ingest import Tile, ingest
-from .tables import read_parquet, write_objects
+from .tables import read_objects, read_parquet, write_objects
 
 
 class PipelineError(Exception):
     """A pipeline step cannot run."""
 
 
-STEPS: tuple[str, ...] = ("ingest", "detect")
+STEPS: tuple[str, ...] = ("ingest", "detect", "dedupe", "filter", "ids")
+
+
+def _image_size(run: RunPaths) -> tuple[int, int]:
+    import yaml
+
+    saved = yaml.safe_load(run.config.read_text())
+    image = saved["image"]
+    return int(image["width"]), int(image["height"])
 
 
 def _read_tiles(run: RunPaths) -> list[Tile]:
@@ -67,6 +76,27 @@ def run_pipeline(
             dets["ellipticity"] = (1.0 - dets["b"] / dets["a"]).astype(float)
             write_objects(dets, run)
             note = f"objects={len(dets)}"
+        elif step == "dedupe":
+            if not run.objects.exists():
+                raise PipelineError("ejecuta antes detect")
+            current = read_objects(run)
+            kept = dedupe(current, cfg["filter"]["dedupe_px"])
+            write_objects(kept, run)
+            note = f"objects={len(kept)} merged={len(current) - len(kept)}"
+        elif step == "filter":
+            if not run.objects.exists():
+                raise PipelineError("ejecuta antes detect")
+            width, height = _image_size(run)
+            current = read_objects(run)
+            kept = apply_filters(current, width, height, cfg)
+            write_objects(kept, run)
+            note = f"objects={len(kept)} dropped={len(current) - len(kept)}"
+        elif step == "ids":
+            if not run.objects.exists():
+                raise PipelineError("ejecuta antes detect")
+            kept = assign_oids(read_objects(run))
+            write_objects(kept, run)
+            note = f"objects={len(kept)}"
         else:  # pragma: no cover - STEPS is closed
             raise PipelineError(f"paso no implementado: {step}")
         _log(run, step, perf_counter() - started, note)
