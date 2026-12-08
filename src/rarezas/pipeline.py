@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import csv
+import resource
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
+import numpy as np
+
 from .config import RunPaths, new_run
 from .cutout import cutout_all
 from .detect import detect_all
+from .embed import embed_all
 from .filtering import apply_filters, assign_oids, dedupe
 from .ingest import Tile, ingest
+from .morph import morph_all
+from .score import score_all
 from .tables import read_objects, read_parquet, write_objects
 
 
@@ -18,7 +26,19 @@ class PipelineError(Exception):
     """A pipeline step cannot run."""
 
 
-STEPS: tuple[str, ...] = ("ingest", "detect", "dedupe", "filter", "ids", "cutout")
+STEPS: tuple[str, ...] = (
+    "ingest",
+    "detect",
+    "dedupe",
+    "filter",
+    "ids",
+    "cutout",
+    "embed",
+    "morph",
+    "score",
+)
+
+LOG_COLUMNS = ["timestamp", "step", "seconds", "rss_mb", "n_objects", "note"]
 
 
 def _image_size(run: RunPaths) -> tuple[int, int]:
@@ -37,13 +57,19 @@ def _read_tiles(run: RunPaths) -> list[Tile]:
     ]
 
 
-def _log(run: RunPaths, step: str, seconds: float, note: str = "") -> None:
+def _rss_mb() -> float:
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return rss / (1024 * 1024) if sys.platform == "darwin" else rss / 1024
+
+
+def _log(run: RunPaths, step: str, seconds: float, n_objects: int, note: str = "") -> None:
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    line = f"{stamp} step={step} seconds={seconds:.2f}"
-    if note:
-        line += f" {note}"
-    with open(run.log, "a") as handle:
-        handle.write(line + "\n")
+    fresh = not run.log.exists() or run.log.stat().st_size == 0
+    with open(run.log, "a", newline="") as handle:
+        writer = csv.writer(handle)
+        if fresh:
+            writer.writerow(LOG_COLUMNS)
+        writer.writerow([stamp, step, round(seconds, 2), round(_rss_mb(), 1), n_objects, note])
 
 
 def run_pipeline(
@@ -65,6 +91,7 @@ def run_pipeline(
 
     for step in selected:
         started = perf_counter()
+        n_objects = 0
         if step == "ingest":
             tiles = ingest(image, run, cfg, crop=crop)
             note = f"tiles={len(tiles)}"
@@ -76,14 +103,16 @@ def run_pipeline(
             dets["area"] = dets["npix"].astype(float)
             dets["ellipticity"] = (1.0 - dets["b"] / dets["a"]).astype(float)
             write_objects(dets, run)
-            note = f"objects={len(dets)}"
+            n_objects = len(dets)
+            note = f"objects={n_objects}"
         elif step == "dedupe":
             if not run.objects.exists():
                 raise PipelineError("ejecuta antes detect")
             current = read_objects(run)
             kept = dedupe(current, cfg["filter"]["dedupe_px"])
             write_objects(kept, run)
-            note = f"objects={len(kept)} merged={len(current) - len(kept)}"
+            n_objects = len(kept)
+            note = f"objects={n_objects} merged={len(current) - len(kept)}"
         elif step == "filter":
             if not run.objects.exists():
                 raise PipelineError("ejecuta antes detect")
@@ -91,19 +120,52 @@ def run_pipeline(
             current = read_objects(run)
             kept = apply_filters(current, width, height, cfg)
             write_objects(kept, run)
-            note = f"objects={len(kept)} dropped={len(current) - len(kept)}"
+            n_objects = len(kept)
+            fc = cfg["filter"]
+            note = (
+                f"objects={n_objects} dropped={len(current) - len(kept)} "
+                f"star_fwhm_ratio={fc['star_fwhm_ratio']} "
+                f"star_flux_peak_factor={fc['star_flux_peak_factor']}"
+            )
         elif step == "ids":
             if not run.objects.exists():
                 raise PipelineError("ejecuta antes detect")
             kept = assign_oids(read_objects(run))
             write_objects(kept, run)
-            note = f"objects={len(kept)}"
+            n_objects = len(kept)
+            note = f"objects={n_objects}"
         elif step == "cutout":
             if not run.objects.exists():
                 raise PipelineError("ejecuta antes detect")
             cutout_all(image, run, cfg)
-            note = f"cutouts={len(read_objects(run))}"
+            n_objects = len(read_objects(run))
+            note = f"cutouts={n_objects} asinh_a={cfg['cutout']['asinh_a']}"
+        elif step == "embed":
+            if not run.cutouts.exists():
+                raise PipelineError("ejecuta antes cutout")
+            vectors = embed_all(run, cfg)
+            n_objects = len(vectors)
+            note = f"embeddings={vectors.shape[0]}x{vectors.shape[1]}"
+        elif step == "morph":
+            if not run.objects.exists():
+                raise PipelineError("ejecuta antes detect")
+            current = read_objects(run)
+            measured = morph_all(image, run, cfg)
+            merged = current.drop(
+                columns=[c for c in ("C", "A", "S", "color_index") if c in current.columns]
+            ).merge(measured, on="oid", how="left")
+            write_objects(merged, run)
+            n_objects = len(merged)
+            note = f"morph={n_objects}"
+        elif step == "score":
+            if not run.embeddings.exists():
+                raise PipelineError("ejecuta antes embed")
+            current = read_objects(run)
+            scored = score_all(current, np.load(run.embeddings), cfg)
+            write_objects(scored, run)
+            n_objects = len(scored)
+            note = f"scored={n_objects} top_score={scored['score'].max():.3f}"
         else:  # pragma: no cover - STEPS is closed
             raise PipelineError(f"paso no implementado: {step}")
-        _log(run, step, perf_counter() - started, note)
+        _log(run, step, perf_counter() - started, n_objects, note)
     return run
