@@ -1,0 +1,224 @@
+"""Configuration loading and run layout."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import platform
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+import numpy
+import pyarrow
+import sklearn
+
+try:  # torch/transformers are optional at import time for config-only use
+    import torch
+except Exception:  # pragma: no cover
+    torch = None
+
+
+class ConfigError(Exception):
+    """Invalid configuration."""
+
+
+DEFAULT_CONFIG: dict = {
+    "tile": {"size": 512, "overlap": 64},
+    "detect": {
+        "threshold_sigma": 1.5,
+        "minarea": 5,
+        "background_box": 64,
+        "background_filter": 3,
+    },
+    "filter": {
+        "dedupe_px": 3,
+        "border_px": 8,
+        "flag_border_px": 16,
+        "star_fwhm_ratio": 1.2,
+        "star_flux_peak_factor": 1.3,
+        "saturation_value": 250,
+        "saturation_drop": 0.05,
+        "saturation_flag": 0.01,
+        "max_objects": 20000,
+    },
+    "cutout": {"min_side": 64, "kron_scale": 3.0, "size": 96, "asinh_a": 0.1},
+    "embed": {"model": "facebook/dinov2-small", "batch": 128, "device": "auto"},
+    "score": {
+        "pca_dims": 32,
+        "lof_k": 20,
+        "iforest_estimators": 200,
+        "weights": {"lof": 0.4, "iso": 0.4, "morph": 0.2},
+        "neighbors": 8,
+    },
+    "color": {"threshold": 0.05},
+    "preview": {"max_side": 1600},
+    "seed": 42,
+    "llm": {
+        "provider": "openai_compat",
+        "model": "llama3.2:3b",
+        "base_url": "http://localhost:11434/v1",
+        "temperature": 0,
+        "timeout_s": 120,
+        "api_key_env": None,
+    },
+    "paths": {"data": "data", "runs": "runs", "cache": "cache", "results": "results"},
+}
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_PATH = _REPO_ROOT / "config" / "default.yaml"
+
+
+@dataclass(frozen=True)
+class RunPaths:
+    root: Path
+    config: Path
+    tiles: Path
+    objects: Path
+    embeddings: Path
+    cutouts: Path
+    preview: Path
+    explanations: Path
+    log: Path
+    results: Path
+
+
+def _merge(base: dict, override: dict, path: tuple[str, ...] = ()) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        key_path = path + (key,)
+        if key not in out:
+            raise ConfigError(f"clave desconocida: {'.'.join(key_path)}")
+        if isinstance(out[key], dict):
+            if not isinstance(value, dict):
+                raise ConfigError(f"se esperaba un mapa en {'.'.join(key_path)}")
+            out[key] = _merge(out[key], value, key_path)
+        else:
+            if isinstance(value, dict):
+                raise ConfigError(f"se esperaba un valor en {'.'.join(key_path)}")
+            out[key] = value
+    return out
+
+
+def _read_yaml(path: Path) -> dict:
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"YAML inválido en {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"la configuración de {path} debe ser un mapa")
+    return data
+
+
+def validate(cfg: dict) -> None:
+    weights = cfg["score"]["weights"]
+    if abs(sum(weights.values()) - 1.0) > 1e-9:
+        raise ConfigError("score.weights debe sumar 1")
+    if cfg["tile"]["overlap"] >= cfg["tile"]["size"]:
+        raise ConfigError("tile.overlap debe ser menor que tile.size")
+    if cfg["filter"]["border_px"] > cfg["filter"]["flag_border_px"]:
+        raise ConfigError("filter.border_px no puede superar flag_border_px")
+    if not 0 <= cfg["detect"]["threshold_sigma"] <= 20:
+        raise ConfigError("detect.threshold_sigma fuera de rango")
+
+
+def load_config(path: Path | None = None) -> dict:
+    """Load defaults, then the default.yaml on disk, then the user's YAML."""
+    cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if _DEFAULT_PATH.exists():
+        cfg = _merge(cfg, _read_yaml(_DEFAULT_PATH))
+    if path is not None:
+        cfg = _merge(cfg, _read_yaml(Path(path)))
+    validate(cfg)
+    cfg["paths"] = {k: str((Path.cwd() / v).resolve()) for k, v in cfg["paths"].items()}
+    return cfg
+
+
+def load_vocab(path: Path | None = None) -> dict:
+    path = Path(path) if path else _REPO_ROOT / "config" / "vocab.yaml"
+    data = _read_yaml(path)
+    return {str(k): dict(v) for k, v in data.items()}
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _versions() -> dict:
+    from PIL import Image  # local import keeps config light
+
+    return {
+        "python": str(platform.python_version()),
+        "numpy": str(numpy.__version__),
+        "pyarrow": str(pyarrow.__version__),
+        "sklearn": str(sklearn.__version__),
+        "torch": str(getattr(torch, "__version__", None)),
+        "pillow": str(Image.__version__),
+    }
+
+
+def run_paths(root: Path) -> RunPaths:
+    root = Path(root)
+    return RunPaths(
+        root=root,
+        config=root / "config.yaml",
+        tiles=root / "tiles.parquet",
+        objects=root / "objects.parquet",
+        embeddings=root / "embeddings.npy",
+        cutouts=root / "cutouts",
+        preview=root / "preview.png",
+        explanations=root / "explanations.parquet",
+        log=root / "run.log",
+        results=root.parent.parent / "results",
+    )
+
+
+def new_run(
+    image: Path,
+    cfg: dict,
+    run_id: str | None = None,
+    runs_dir: Path | None = None,
+) -> RunPaths:
+    image = Path(image)
+    if not image.exists():
+        raise ConfigError(f"no existe la imagen: {image}")
+    from PIL import Image
+
+    if run_id is None:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        run_id = f"{stamp}-{image.stem}"
+    base = Path(runs_dir) if runs_dir is not None else Path(cfg["paths"]["runs"])
+    run = run_paths(base / run_id)
+    run.root.mkdir(parents=True, exist_ok=True)
+    run.cutouts.mkdir(parents=True, exist_ok=True)
+    with Image.open(image) as img:
+        width, height = img.size
+    saved = copy.deepcopy(cfg)
+    saved["run_id"] = run_id
+    saved["created_at"] = datetime.now(timezone.utc).isoformat()
+    saved["seed"] = cfg["seed"]
+    saved["versions"] = _versions()
+    saved["image"] = {
+        "path": str(image.resolve()),
+        "sha256": sha256_file(image),
+        "width": width,
+        "height": height,
+        "crop": None,
+        "wcs": None,
+    }
+    run.config.write_text(yaml.safe_dump(saved, sort_keys=False, allow_unicode=True))
+    return run
+
+
+def load_run(root: Path) -> RunPaths:
+    root = Path(root)
+    run = run_paths(root)
+    if not run.config.exists():
+        raise ConfigError(f"no es una ejecución válida: {root}")
+    return run

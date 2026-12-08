@@ -1,0 +1,7 @@
+alargada:       {ellipticity_min: 0.45}
+muy_alargada:   {ellipticity_min: 0.60}
+asimetrica:     {A_min: 0.60}
+muy_asimetrica: {A_min: 0.80}
+compacta:       {C_min: 1.60}
+difusa:         {C_max: 1.00}
+suave:          {S_max: 0.20}
