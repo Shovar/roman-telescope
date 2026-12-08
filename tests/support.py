@@ -32,3 +32,12 @@ class FakeEmbedder:
 
     def close(self) -> None:  # pragma: no cover - parity with Embedder
         pass
+
+
+def nearest_objects(objs, injected):
+    """Detected row nearest to each injected object (one per injected)."""
+    out = []
+    for inj in injected:
+        d2 = (objs["x"] - inj.x) ** 2 + (objs["y"] - inj.y) ** 2
+        out.append(objs.loc[d2.idxmin()])
+    return out
