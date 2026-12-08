@@ -165,7 +165,9 @@ def _draw_injected(canvas, kind, cx, cy, radius, amp, tint, rng, extra, idx) -> 
                 tint=tint,
             )
     elif kind == "compact":
-        _add_sersic(canvas, cx, cy, extra["re"], 4.0, amp, 0.25, 0.3, tint)
+        # Real point sources are PSF-convolved: a bare 5-sigma spike is a single
+        # pixel and SEP's minarea=5 is right to discard it.
+        _add_gaussian(canvas, cx, cy, sigma=1.05, amp=amp, tint=tint)
 
 
 def make_scene(seed: int = 42, width: int = 3000, height: int = 3000) -> SyntheticScene:
