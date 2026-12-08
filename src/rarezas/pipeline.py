@@ -1,0 +1,73 @@
+"""Pipeline orchestration."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from time import perf_counter
+
+from .config import RunPaths, new_run
+from .detect import detect_all
+from .ingest import Tile, ingest
+from .tables import read_parquet, write_objects
+
+
+class PipelineError(Exception):
+    """A pipeline step cannot run."""
+
+
+STEPS: tuple[str, ...] = ("ingest", "detect")
+
+
+def _read_tiles(run: RunPaths) -> list[Tile]:
+    df = read_parquet(run.tiles)
+    return [
+        Tile(tile_id=int(r.tile_id), x0=int(r.x0), y0=int(r.y0), w=int(r.w), h=int(r.h))
+        for r in df.itertuples(index=False)
+    ]
+
+
+def _log(run: RunPaths, step: str, seconds: float, note: str = "") -> None:
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    line = f"{stamp} step={step} seconds={seconds:.2f}"
+    if note:
+        line += f" {note}"
+    with open(run.log, "a") as handle:
+        handle.write(line + "\n")
+
+
+def run_pipeline(
+    image: Path,
+    cfg: dict,
+    run_id: str | None = None,
+    steps: list[str] | None = None,
+    crop: tuple[int, int, int, int] | None = None,
+    runs_dir: Path | None = None,
+) -> RunPaths:
+    run = new_run(image, cfg, run_id=run_id, runs_dir=runs_dir)
+    if steps is None:
+        selected = list(STEPS)
+    else:
+        unknown = [s for s in steps if s not in STEPS]
+        if unknown:
+            raise PipelineError(f"pasos desconocidos: {', '.join(unknown)}")
+        selected = [s for s in STEPS if s in steps]
+
+    for step in selected:
+        started = perf_counter()
+        if step == "ingest":
+            tiles = ingest(image, run, cfg, crop=crop)
+            note = f"tiles={len(tiles)}"
+        elif step == "detect":
+            if not run.tiles.exists():
+                raise PipelineError("ejecuta antes ingest")
+            dets = detect_all(image, _read_tiles(run), cfg, crop=crop)
+            dets = dets.copy()
+            dets["area"] = dets["npix"].astype(float)
+            dets["ellipticity"] = (1.0 - dets["b"] / dets["a"]).astype(float)
+            write_objects(dets, run)
+            note = f"objects={len(dets)}"
+        else:  # pragma: no cover - STEPS is closed
+            raise PipelineError(f"paso no implementado: {step}")
+        _log(run, step, perf_counter() - started, note)
+    return run

@@ -71,8 +71,13 @@ def detect_tile(lum: np.ndarray, tile: Tile, cfg: dict) -> pd.DataFrame:
     return df[COLUMNS]
 
 
-def detect_all(image: Path, tiles: list[Tile], cfg: dict) -> pd.DataFrame:
-    rgb = np.asarray(load_rgb(image), dtype=np.uint8)
+def detect_all(
+    image: Path,
+    tiles: list[Tile],
+    cfg: dict,
+    crop: tuple[int, int, int, int] | None = None,
+) -> pd.DataFrame:
+    rgb = np.asarray(load_rgb(image, crop=crop), dtype=np.uint8)
     lum = luminance(rgb)
     frames = []
     for tile in tiles:
