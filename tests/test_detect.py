@@ -28,3 +28,15 @@ def test_threshold_is_1_5_sigma():
     cfg = load_config()
     assert cfg["detect"]["threshold_sigma"] == 1.5
     assert cfg["detect"]["minarea"] == 5
+
+
+def test_saturation_fraction_counts_clipped_core():
+    rng = np.random.default_rng(0)
+    lum = rng.normal(20, 1, (96, 96)).astype(np.float32)
+    yy, xx = np.mgrid[0:96, 0:96]
+    lum[(xx - 48) ** 2 + (yy - 48) ** 2 <= 64] = 255.0
+    tile = Tile(0, 0, 0, 96, 96)
+    df = detect_tile(lum, tile, load_config())
+    assert len(df) >= 1
+    row = df.iloc[(df["x"] - 48).abs().argmin()]
+    assert row["saturation_frac"] > 0.5

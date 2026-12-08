@@ -79,3 +79,62 @@ def dedupe(dets: pd.DataFrame, radius: float) -> pd.DataFrame:
     out = dets.iloc[sorted(chosen)].copy().reset_index(drop=True)
     out["flags"] = flags[sorted(chosen)].astype(np.int32)
     return out
+
+
+def _psf_fwhm(dets: pd.DataFrame) -> pd.Series:
+    if dets.empty:
+        return pd.Series(dtype="float64")
+    global_psf = float(dets["fwhm"].median())
+    per_tile = dets.groupby("tile_id")["fwhm"].transform("median")
+    counts = dets.groupby("tile_id")["fwhm"].transform("size")
+    return per_tile.where(counts >= 20, global_psf)
+
+
+def apply_filters(dets: pd.DataFrame, width: int, height: int, cfg: dict) -> pd.DataFrame:
+    """Drop PSF-like stars, border and saturated objects; cap by flux.
+
+    Survivors keep flags: 1 = close to the image border, 2 = mildly saturated,
+    4 = merged from several tiles (set by ``dedupe``).
+    """
+    fc = cfg["filter"]
+    if dets.empty:
+        out = dets.copy()
+        out["flags"] = pd.Series(dtype="int32")
+        out["saturation_frac"] = pd.Series(dtype="float32")
+        return out
+
+    out = dets.copy()
+    if "flags" not in out:
+        out["flags"] = 0
+    out["flags"] = out["flags"].astype(np.int32)
+    if "saturation_frac" not in out:
+        out["saturation_frac"] = 0.0
+    out["saturation_frac"] = out["saturation_frac"].fillna(0.0).astype(float)
+
+    psf = _psf_fwhm(out)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        flux_peak = out["flux"].to_numpy(dtype=float) / out["peak"].to_numpy(dtype=float)
+    is_star = (
+        out["fwhm"].to_numpy(dtype=float) < fc["star_fwhm_ratio"] * psf.to_numpy(dtype=float)
+    ) & (flux_peak < fc["star_flux_peak_factor"] * out["fwhm"].to_numpy(dtype=float) ** 2)
+
+    edge_dist = np.minimum(
+        np.minimum(out["x"].to_numpy(float), out["y"].to_numpy(float)),
+        np.minimum(width - out["x"].to_numpy(float), height - out["y"].to_numpy(float)),
+    )
+
+    too_close = edge_dist < fc["border_px"]
+    flag_border = (edge_dist >= fc["border_px"]) & (edge_dist < fc["flag_border_px"])
+    saturated = out["saturation_frac"].to_numpy() > fc["saturation_drop"]
+    flag_sat = (
+        (out["saturation_frac"].to_numpy() >= fc["saturation_flag"]) & ~saturated
+    )
+
+    out.loc[flag_border, "flags"] |= FLAG_BORDER
+    out.loc[flag_sat, "flags"] |= FLAG_SATURATED
+
+    keep = ~(is_star | too_close | saturated)
+    out = out[keep]
+    if len(out) > fc["max_objects"]:
+        out = out.sort_values("flux", ascending=False).head(fc["max_objects"])
+    return out.reset_index(drop=True)

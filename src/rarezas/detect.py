@@ -13,7 +13,7 @@ from .ingest import Tile
 
 COLUMNS = [
     "x", "y", "flux", "peak", "npix", "a", "b", "theta", "fwhm",
-    "x0", "y0", "size", "tile_id",
+    "saturation_frac", "x0", "y0", "size", "tile_id",
 ]
 
 
@@ -41,14 +41,20 @@ def detect_tile(lum: np.ndarray, tile: Tile, cfg: dict) -> pd.DataFrame:
         fh=dc.get("background_filter", 3),
     )
     sub = region - bkg
-    objects = sep.extract(
+    objects, segmap = sep.extract(
         sub,
         thresh=float(dc["threshold_sigma"]),
         err=float(bkg.globalrms),
         minarea=int(dc["minarea"]),
+        segmentation_map=True,
     )
     if len(objects) == 0:
         return _empty()
+    saturated = region >= float(cfg["filter"]["saturation_value"])
+    sat_frac = np.array(
+        [float(saturated[segmap == i + 1].mean()) for i in range(len(objects))],
+        dtype=float,
+    )
     df = pd.DataFrame(
         {
             "x": objects["x"].astype(float),
@@ -59,6 +65,7 @@ def detect_tile(lum: np.ndarray, tile: Tile, cfg: dict) -> pd.DataFrame:
             "a": objects["a"].astype(float),
             "b": objects["b"].astype(float),
             "theta": objects["theta"].astype(float),
+            "saturation_frac": sat_frac,
         }
     )
     df["fwhm"] = 2.3548 * np.sqrt(df["a"] * df["b"])
