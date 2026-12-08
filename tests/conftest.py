@@ -1,9 +1,11 @@
 from pathlib import Path
+import sys
 
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GENERATED = FIXTURES / "generated"
+sys.path.insert(0, str(FIXTURES))
 
 
 @pytest.fixture(scope="session")
