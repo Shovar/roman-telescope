@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .config import ConfigError, load_config
 from .pipeline import PipelineError, run_pipeline
+from .report import contact_sheet
 
 
 def _parse_crop(text: str | None) -> tuple[int, int, int, int] | None:
@@ -33,6 +34,12 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--steps", default=None, help="lista separada por comas")
     run.add_argument("--crop", default=None, help="x0,y0,w,h")
     run.add_argument("--config", default=None)
+
+    report = sub.add_parser("report", help="hoja de contactos del top N")
+    report.add_argument("--run", required=True, help="run id o ruta")
+    report.add_argument("--top", type=int, default=50)
+    report.add_argument("--out", default=None)
+    report.add_argument("--config", default=None)
     return parser
 
 
@@ -51,6 +58,16 @@ def main(argv: list[str] | None = None) -> int:
                 runs_dir=Path(args.runs_dir) if args.runs_dir else None,
             )
             print(f"ejecución escrita en {run.root}")
+        elif args.command == "report":
+            from .config import load_run
+
+            cfg = load_config(Path(args.config) if args.config else None)
+            candidate = Path(args.run)
+            root = candidate if candidate.exists() else Path(cfg["paths"]["runs"]) / args.run
+            run = load_run(root)
+            out = Path(args.out) if args.out else run.root / f"top{args.top}.png"
+            written = contact_sheet(run, args.top, out)
+            print(f"hoja de contactos en {written}")
     except (ConfigError, PipelineError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
