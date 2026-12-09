@@ -36,6 +36,12 @@ def synthetic_run(synthetic_image, tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
+def run_fixture(synthetic_run):
+    """Full synthetic run used by the eval tests."""
+    return synthetic_run
+
+
+@pytest.fixture(scope="session")
 def fake_embedder():
     from support import FakeEmbedder
 

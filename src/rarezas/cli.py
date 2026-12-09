@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .config import ConfigError, load_config
+from .llm.base import ProviderError
 from .pipeline import PipelineError, run_pipeline
 from .report import contact_sheet
 
@@ -40,6 +41,14 @@ def _build_parser() -> argparse.ArgumentParser:
     report.add_argument("--top", type=int, default=50)
     report.add_argument("--out", default=None)
     report.add_argument("--config", default=None)
+
+    evaluate = sub.add_parser("eval", help="evalúa el corpus de consultas")
+    evaluate.add_argument("--run", required=True, help="run id o ruta")
+    evaluate.add_argument("--provider", default=None)
+    evaluate.add_argument("--model", default=None)
+    evaluate.add_argument("--results-dir", default=None)
+    evaluate.add_argument("--config", default=None)
+    evaluate.add_argument("--dry-run", action="store_true")
     return parser
 
 
@@ -68,7 +77,33 @@ def main(argv: list[str] | None = None) -> int:
             out = Path(args.out) if args.out else run.root / f"top{args.top}.png"
             written = contact_sheet(run, args.top, out)
             print(f"hoja de contactos en {written}")
-    except (ConfigError, PipelineError) as exc:
+        elif args.command == "eval":
+            from .config import load_run
+            from .eval import QUERIES_PATH, eval_queries, load_queries, planned_calls
+            from .llm.registry import make_provider
+            from .tables import read_objects
+
+            cfg = load_config(Path(args.config) if args.config else None)
+            candidate = Path(args.run)
+            root = candidate if candidate.exists() else Path(cfg["paths"]["runs"]) / args.run
+            run = load_run(root)
+            objects = read_objects(run)
+            top_oid = int(objects.loc[objects["score"].idxmax(), "oid"])
+            queries = load_queries(QUERIES_PATH, top_oid=top_oid)
+            print(
+                f"Se harán hasta {planned_calls(queries)} llamadas "
+                f"({len(queries)} consultas × hasta 2 intentos)"
+            )
+            if not args.dry_run:
+                provider = make_provider(cfg, args.provider, args.model)
+                results = (
+                    Path(args.results_dir)
+                    if args.results_dir
+                    else Path(cfg["paths"]["results"])
+                )
+                report = eval_queries(run, provider, cfg, results, queries=queries)
+                print(f"aciertos: {report['correct']}/{report['total']}")
+    except (ConfigError, PipelineError, ProviderError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0

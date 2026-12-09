@@ -80,6 +80,37 @@ class FakeProvider:
         return " ".join(text.split()[:max_words])
 
 
+class ScriptedEvalProvider:
+    """Returns the corpus' expected filter for each query, in order."""
+
+    name = "scripted"
+    model = "scripted-model"
+
+    def __init__(self, queries: list[dict] | None = None, wrong=()):
+        if queries is None:
+            from rarezas.eval import QUERIES_PATH, load_queries
+
+            queries = load_queries(QUERIES_PATH, top_oid=1)
+        self.queries = list(queries)
+        self.wrong = set(wrong)
+        self.calls = 0
+
+    def generate_structured(self, system: str, user: str, schema: dict) -> dict:
+        index = self.calls
+        self.calls += 1
+        if index in self.wrong:
+            return {"nope": 1}
+        expected = dict(self.queries[index]["expected"])
+        if expected.get("clarify"):
+            return {"clarify": "¿Cuál de las dos?"}
+        return expected
+
+    def generate_text(self, system: str, user: str, max_words: int) -> str:
+        from rarezas.llm.base import ProviderError
+
+        raise ProviderError("ScriptedEvalProvider no genera texto")
+
+
 class RaisingProvider:
     """Provider that always fails, like a stopped Ollama server."""
 

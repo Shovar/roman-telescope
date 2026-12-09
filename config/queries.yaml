@@ -1,0 +1,82 @@
+# Corpus de evaluación de la Task 19 (20 consultas, mezcla de §7.5).
+# {{top_oid}} lo sustituye load_queries por el oid de mayor score.
+
+- kind: order
+  text: las 10 más raras
+  expected: {order_by: score, limit: 10}
+
+- kind: order
+  text: los 15 objetos más elípticos
+  expected: {order_by: ellipticity, limit: 15}
+
+- kind: score
+  text: las 20 más raras con score al menos 0,9
+  expected: {order_by: score, limit: 20, score_min: 0.9}
+
+- kind: score
+  text: las 15 más raras por encima de 0,95
+  expected: {order_by: score, limit: 15, score_min: 0.95}
+
+- kind: score
+  text: las 25 más raras con puntuación mayor o igual a 0,85
+  expected: {order_by: score, limit: 25, score_min: 0.85}
+
+- kind: ellipticity
+  text: las 20 más raras con elipticidad entre 0,3 y 0,6
+  expected: {order_by: score, limit: 20, ellipticity_min: 0.3, ellipticity_max: 0.6}
+
+- kind: ellipticity
+  text: las 10 más redondas
+  expected: {order_by: score, limit: 10, ellipticity_max: 0.2}
+
+- kind: multi
+  text: las 20 más raras compactas y suaves
+  expected: {order_by: score, limit: 20, C_min: 1.6, S_max: 0.2}
+
+- kind: multi
+  text: las 15 más raras asimétricas con score alto
+  expected: {order_by: score, limit: 15, A_min: 0.6, score_min: 0.9}
+
+- kind: vocab
+  text: las 20 galaxias alargadas
+  expected: {order_by: score, limit: 20, ellipticity_min: "vocab:alargada"}
+
+- kind: vocab
+  text: las 10 difusas
+  expected: {order_by: score, limit: 10, C_max: "vocab:difusa"}
+
+- kind: vocab
+  text: las 20 alargadas y asimétricas
+  expected: {order_by: score, limit: 20, ellipticity_min: "vocab:alargada", A_min: "vocab:asimetrica"}
+
+- kind: vocab
+  text: las 15 compactas y suaves
+  expected: {order_by: score, limit: 15, C_min: "vocab:compacta", S_max: "vocab:suave"}
+
+- kind: region
+  text: las 20 más raras alargadas en la mitad izquierda
+  expected: {order_by: score, limit: 20, region: {x: [0, 0.5], y: [0, 1]}, ellipticity_min: "vocab:alargada"}
+
+- kind: region
+  text: las 10 asimétricas de la esquina superior derecha
+  expected: {order_by: score, limit: 10, region: {x: [0.5, 1], y: [0, 0.5]}, A_min: "vocab:asimetrica"}
+
+- kind: similar_to
+  text: los 20 objetos parecidos al {{top_oid}}
+  expected: {similar_to: "{{top_oid}}", limit: 20}
+
+- kind: similar_to
+  text: muéstrame 15 objetos similares al objeto {{top_oid}}
+  expected: {similar_to: "{{top_oid}}", limit: 15}
+
+- kind: color
+  text: los 20 objetos rojos más raros
+  expected: {order_by: score, limit: 20, color: rojo}
+
+- kind: clarify
+  text: busca algo raro
+  expected: {clarify: true}
+
+- kind: clarify
+  text: muéstrame lo interesante
+  expected: {clarify: true}
