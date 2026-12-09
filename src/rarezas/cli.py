@@ -49,6 +49,7 @@ def _build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--results-dir", default=None)
     evaluate.add_argument("--config", default=None)
     evaluate.add_argument("--dry-run", action="store_true")
+    evaluate.add_argument("--explanations", action="store_true")
     return parser
 
 
@@ -87,22 +88,31 @@ def main(argv: list[str] | None = None) -> int:
             candidate = Path(args.run)
             root = candidate if candidate.exists() else Path(cfg["paths"]["runs"]) / args.run
             run = load_run(root)
-            objects = read_objects(run)
-            top_oid = int(objects.loc[objects["score"].idxmax(), "oid"])
-            queries = load_queries(QUERIES_PATH, top_oid=top_oid)
-            print(
-                f"Se harán hasta {planned_calls(queries)} llamadas "
-                f"({len(queries)} consultas × hasta 2 intentos)"
+            results = (
+                Path(args.results_dir)
+                if args.results_dir
+                else Path(cfg["paths"]["results"])
             )
-            if not args.dry_run:
+            if args.explanations:
+                from .llm.explain import eval_explanations
+
                 provider = make_provider(cfg, args.provider, args.model)
-                results = (
-                    Path(args.results_dir)
-                    if args.results_dir
-                    else Path(cfg["paths"]["results"])
+                written = eval_explanations(run, provider, cfg, results)
+                print(f"explicaciones en {written}")
+            else:
+                objects = read_objects(run)
+                top_oid = int(objects.loc[objects["score"].idxmax(), "oid"])
+                queries = load_queries(QUERIES_PATH, top_oid=top_oid)
+                print(
+                    f"Se harán hasta {planned_calls(queries)} llamadas "
+                    f"({len(queries)} consultas × hasta 2 intentos)"
                 )
-                report = eval_queries(run, provider, cfg, results, queries=queries)
-                print(f"aciertos: {report['correct']}/{report['total']}")
+                if not args.dry_run:
+                    provider = make_provider(cfg, args.provider, args.model)
+                    report = eval_queries(
+                        run, provider, cfg, results, queries=queries
+                    )
+                    print(f"aciertos: {report['correct']}/{report['total']}")
     except (ConfigError, PipelineError, ProviderError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

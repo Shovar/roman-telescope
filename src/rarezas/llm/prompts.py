@@ -40,3 +40,12 @@ QUERY_SYSTEM = (
     "Consulta: busca algo raro\n"
     "{\"clarify\": \"¿Buscas rareza global o un tipo concreto de forma?\"}\n"
 )
+
+EXPLAIN_SYSTEM = (
+    "Explica en español la ficha de un objeto astronómico. "
+    "Máximo 80 palabras y mínimo 40, en tres partes: qué lo distingue, a qué "
+    "se parece y qué conviene comprobar. "
+    "Cita solo cifras que aparezcan en el JSON de la ficha; no inventes "
+    "números ni clasifiques el objeto. "
+    "Responde en prosa, sin listas ni encabezados."
+)

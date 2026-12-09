@@ -42,6 +42,34 @@ def run_fixture(synthetic_run):
 
 
 @pytest.fixture(scope="session")
+def row_fixture(objects_fixture):
+    """One object sheet with scores, deviations, neighbours and flags."""
+    import numpy as np
+    import pandas as pd
+
+    return pd.Series(
+        {
+            "oid": 0,
+            "x": 100.0,
+            "y": 200.0,
+            "area": 120.0,
+            "ellipticity": float(np.median(objects_fixture.ellipticity)),
+            "C": float(np.median(objects_fixture.C)),
+            "A": 0.72,
+            "S": float(np.median(objects_fixture.S)),
+            "score": 0.97,
+            "s_lof": 0.91,
+            "s_iso": 0.84,
+            "s_morph": 0.70,
+            "flags": 0,
+            "color_index": 0.2,
+            "neighbors": [3, 5, 7],
+            "neighbor_dist": [0.11, 0.22, 0.33],
+        }
+    )
+
+
+@pytest.fixture(scope="session")
 def fake_embedder():
     from support import FakeEmbedder
 
