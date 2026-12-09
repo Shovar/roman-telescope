@@ -40,6 +40,7 @@ def test_unsupported_numbers_detects_invention(row_fixture, objects_fixture):
     p = build_payload(row_fixture, objects_fixture)
     assert unsupported_numbers("Su puntuación es 0,97 y su A es 0,72.", p) == []
     assert unsupported_numbers("Tiene 17 brazos espirales.", p) == ["17"]
+    assert unsupported_numbers("Score 1,00 y un 99,99 %.", {"score": 0.99993}) == []
 
 
 def test_hallucinated_number_retries_then_fails(synthetic_run, tmp_path):

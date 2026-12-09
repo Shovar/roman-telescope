@@ -111,16 +111,22 @@ def _payload_numbers(value) -> list[float]:
 
 def unsupported_numbers(text: str, payload: dict) -> list[str]:
     """Numeric tokens in ``text`` that do not come from ``payload``."""
-    accepted: list[float] = []
+    accepted: set[float] = set()
     for number in _payload_numbers(payload):
-        accepted.extend((number, number * 100.0, -number))
+        accepted.update(
+            (
+                round(number, 2),
+                round(number * 100.0, 2),
+                round(-number, 2),
+            )
+        )
     bad = []
     for token in _NUMBER.findall(text):
         try:
-            number = float(token.replace(",", "."))
+            number = round(float(token.replace(",", ".")), 2)
         except ValueError:
             continue
-        if not any(abs(number - value) <= 1e-6 for value in accepted):
+        if not any(abs(number - value) <= 1e-9 for value in accepted):
             bad.append(token)
     return bad
 
