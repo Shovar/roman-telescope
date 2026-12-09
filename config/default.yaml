@@ -21,16 +21,19 @@ group:
   # reaches the Fornax A fragments; larger values start merging real pairs.
   scale: 1.0
 star:
-  # Reviewed examples used to calibrate the soft star penalty.  null disables
+  # Reviewed examples used to calibrate the star probability.  null disables
   # it.  A real survey would point this at an official star catalogue instead
   # of a review file.
   reference: null
   k: 3
   tau: 0.05
-  # Informative only: p_star is written to the object table so the explanation
-  # LLM can mention "podría ser una estrella".  Applying it to the score was
-  # measured to lose more interesting objects than stars.
+  # Gated re-rank.  The first page never moves: demoting a star there only
+  # promotes an unlabelled neighbour.  From `rerank_from` on, the tail is
+  # ordered by score * (1 - alpha * p_star).  On ranks 51-300 this raised
+  # positive density 0.26 -> 0.40 at 20 rows, 10/10 IForest seeds.
   penalty: false
+  alpha: 0.5
+  rerank_from: 51
 cutout:
   min_side: 64
   kron_scale: 3.0

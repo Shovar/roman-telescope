@@ -17,12 +17,23 @@ THUMB = 112
 COLUMNS = 5
 
 
+def _has_display_rank(objects: pd.DataFrame) -> bool:
+    return (
+        "display_rank" in objects.columns
+        and len(objects) > 0
+        and bool((objects["display_rank"] > 0).all())
+    )
+
+
 def _selection(objects: pd.DataFrame, top: int) -> list[dict]:
     grouped = (
         "group_id" in objects.columns and bool((objects["group_id"] >= 0).any())
     )
     if not grouped:
-        rows = objects.sort_values(["score", "oid"], ascending=[False, True]).head(top)
+        if _has_display_rank(objects):
+            rows = objects.sort_values("display_rank").head(top)
+        else:
+            rows = objects.sort_values(["score", "oid"], ascending=[False, True]).head(top)
         return [
             {
                 "oid": int(row.oid),
@@ -41,8 +52,12 @@ def _selection(objects: pd.DataFrame, top: int) -> list[dict]:
         .drop_duplicates("group_id")
         .copy()
     )
+    if _has_display_rank(objects):
+        best = best.sort_values("display_rank").head(top)
+    else:
+        score_col = "group_score" if "group_score" in best.columns else "score"
+        best = best.sort_values([score_col, "group_id"], ascending=[False, True]).head(top)
     score_col = "group_score" if "group_score" in best.columns else "score"
-    best = best.sort_values([score_col, "group_id"], ascending=[False, True]).head(top)
     return [
         {
             "oid": int(row.group_id),

@@ -1,9 +1,11 @@
-# Prototype calibration for the *informative* star probability.  The penalty is
-# off: applying it was measured to lose more interesting objects than stars.
-# p_star is still written to the object table so the explanation LLM can say
-# "podría ser una estrella (kNN 0,8)".
+# Reference configuration for the Fornax A run.  p_star is written to the
+# object table (the explanation LLM can say "podría ser una estrella") and the
+# gated re-rank demotes likely stars from rank 51 on: the reviewed top-50 does
+# not move, while on ranks 51-300 positive density went 0.26 -> 0.40 at 20 rows.
 star:
   reference: docs/reviews/fornax-a-labels.csv
   k: 3
   tau: 0.05
-  penalty: false
+  penalty: true
+  alpha: 0.5
+  rerank_from: 51

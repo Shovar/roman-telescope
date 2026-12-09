@@ -50,6 +50,7 @@ OBJECT_SCHEMA: dict[str, str] = {
     "group_size": "int32",
     "group_score": "float32",
     "group_best": "int64",
+    "display_rank": "int32",
 }
 
 INT_DEFAULTS = {
@@ -57,6 +58,7 @@ INT_DEFAULTS = {
     "group_id": -1,
     "group_best": -1,
     "group_size": 0,
+    "display_rank": 0,
 }
 
 

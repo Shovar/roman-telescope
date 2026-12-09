@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from rarezas.star import apply_star_penalty, reference_sets, star_probability
+from rarezas.star import attach_p_star, reference_sets, rerank_evidence, star_probability
 
 
 def _scene(gap: float = 0.9):
@@ -48,21 +48,46 @@ def test_reference_objects_do_not_vote_for_themselves():
     assert p[0] < 0.5
 
 
-def test_penalty_can_be_attached_without_touching_the_score():
+def test_p_star_can_be_attached_without_touching_the_score():
     objects, embeddings, labels = _scene()
     p = star_probability(objects, embeddings, labels)
-    out = apply_star_penalty(objects, p, penalty=False)
+    out = attach_p_star(objects, p)
     assert np.allclose(out["score"], objects["score"])
     assert (out.loc[:2, "p_star"] > 0.9).all()
+    assert out["p_star"].max() <= 0.95
 
 
-def test_penalty_is_soft_and_never_zeroes_a_score():
-    objects, embeddings, labels = _scene()
-    p = star_probability(objects, embeddings, labels)
-    out = apply_star_penalty(objects, p)
-    assert (out["score"] < objects["score"]).all()
-    assert (out["score"] > 0).all()
-    assert out.loc[:2, "score"].max() < out.loc[3:, "score"].min()
+def test_rerank_keeps_the_first_page_and_demotes_stars_after_it():
+    objects = pd.DataFrame(
+        {
+            "oid": np.arange(6),
+            "group_id": np.arange(6),
+            "score": np.array([1.0, 0.9, 0.8, 0.7, 0.6, 0.5]),
+            "p_star": np.array([0.0, 0.0, 0.95, 0.0, 0.0, 0.0]),
+        }
+    )
+    out = rerank_evidence(objects, alpha=0.5, min_rank=3)
+    rank = out.set_index("oid")["display_rank"].to_dict()
+    assert rank[0] == 1 and rank[1] == 2
+    # score 0.8 with p_star 0.95 falls behind every clean low scorer.
+    assert [oid for oid, _ in sorted(rank.items(), key=lambda kv: kv[1])] == [0, 1, 3, 4, 5, 2]
+
+
+def test_rerank_uses_the_group_maximum_p_star_and_moves_members_together():
+    objects = pd.DataFrame(
+        {
+            "oid": [10, 11, 12],
+            "group_id": [10, 10, 12],
+            "group_score": [0.9, 0.9, 0.8],
+            "score": [0.9, 0.8, 0.8],
+            "p_star": [0.1, 0.95, 0.0],
+        }
+    )
+    out = rerank_evidence(objects, alpha=0.5, min_rank=1)
+    assert out.loc[out["oid"].isin([10, 11]), "display_rank"].nunique() == 1
+    assert out.loc[out["oid"] == 12, "display_rank"].item() < out.loc[
+        out["oid"] == 10, "display_rank"
+    ].item()
 
 
 def test_reference_sets_match_by_position_not_oid():

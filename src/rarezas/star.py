@@ -1,4 +1,4 @@
-"""Soft star probability from a small reviewed reference set.
+"""Star probability from a small reviewed reference set, plus a gated re-rank.
 
 Classical morphology fails on this JPEG: the diffraction spikes inflate the
 FWHM and the half-light radius, so the reviewed stars overlap the interesting
@@ -6,9 +6,13 @@ galaxies on every radial or angular feature that was measured.  The only
 feature that separated them was the DINO embedding itself, so this module
 builds a k-NN star probability from a handful of reviewed examples.
 
-The penalty is deliberately soft (``score *= 1 - p_star``) and never drops an
-object: an edge-on disk that merely looks point-like loses a little score but
-can still surface.
+Applying ``score *= 1 - p_star`` to the whole ranking was measured to *lower*
+precision@50: demoting a star on the first page only promotes an unlabelled
+neighbour, because every reviewed positive is already on that page.  Below the
+first page the opposite holds: on the 150 objects labelled in ranks 51-300 the
+same demotion raised positive density from 0.26 to 0.40 at 20 rows (10/10
+IForest seeds).  So the re-rank is gated: the first ``min_rank - 1`` groups
+keep their order and the tail is ordered by ``score * (1 - alpha * p_star)``.
 """
 
 from __future__ import annotations
@@ -107,16 +111,61 @@ def load_reference(path: Path) -> pd.DataFrame:
     return labels
 
 
-def apply_star_penalty(
-    objects: pd.DataFrame, p_star: np.ndarray, penalty: bool = True
-) -> pd.DataFrame:
-    """Attach ``p_star`` and, optionally, apply the soft score penalty."""
+def attach_p_star(objects: pd.DataFrame, p_star: np.ndarray) -> pd.DataFrame:
+    """Attach ``p_star`` without touching the score."""
     out = objects.copy()
     # Cap the penalty: the rule is soft, so a confident star keeps a small
     # non-zero score and can still surface if nothing else competes.
     out["p_star"] = np.minimum(np.asarray(p_star, dtype=np.float32), 0.95)
-    if penalty:
-        out["score"] = (
-            out["score"].to_numpy(dtype=float) * (1.0 - out["p_star"])
-        ).astype(np.float32)
+    return out
+
+
+def rerank_evidence(
+    objects: pd.DataFrame, alpha: float = 0.5, min_rank: int = 51
+) -> pd.DataFrame:
+    """Add ``display_rank`` demoting probable stars below the first page.
+
+    The first ``min_rank - 1`` ranked units keep their order (the reviewed
+    top-50 is the reference and does not move).  Everything after is ordered
+    by ``score * (1 - alpha * p_star)``, where a group uses its best member's
+    score and its most star-like ``p_star``.
+    """
+    out = objects.copy()
+    if "p_star" not in out.columns or len(out) == 0:
+        return out
+
+    grouped = "group_id" in out.columns and bool((out["group_id"] >= 0).any())
+    if grouped:
+        score_col = "group_score" if "group_score" in out.columns else "score"
+        key = (
+            out.groupby("group_id", sort=False)
+            .agg(
+                score=(score_col, "max"),
+                p_star=("p_star", "max"),
+                oid=("oid", "min"),
+            )
+            .reset_index()
+            .rename(columns={"group_id": "unit"})
+        )
+    else:
+        key = out[["oid", "score", "p_star"]].rename(columns={"oid": "unit"})
+
+    key = key.sort_values(["score", "unit"], ascending=[False, True]).reset_index(drop=True)
+    cut = max(0, min_rank - 1)
+    head = key.iloc[:cut].copy()
+    tail = key.iloc[cut:].copy()
+    tail["evidence"] = tail["score"].to_numpy(dtype=float) * (
+        1.0 - alpha * tail["p_star"].to_numpy(dtype=float)
+    )
+    tail = tail.sort_values(
+        ["evidence", "score", "unit"], ascending=[False, False, True]
+    )
+    ordered = pd.concat([head, tail], ignore_index=True)
+    ordered["display_rank"] = np.arange(1, len(ordered) + 1, dtype=np.int32)
+
+    unit_of_row = out["group_id"] if grouped else out["oid"]
+    mapping = pd.Series(
+        ordered["display_rank"].to_numpy(), index=ordered["unit"].to_numpy()
+    )
+    out["display_rank"] = unit_of_row.map(mapping).astype("int32")
     return out

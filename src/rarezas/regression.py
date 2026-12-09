@@ -93,6 +93,14 @@ def load_labels(path: Path) -> pd.DataFrame:
     return labels
 
 
+def _has_display_rank(objects: pd.DataFrame) -> bool:
+    return (
+        "display_rank" in objects.columns
+        and len(objects) > 0
+        and bool((objects["display_rank"] > 0).all())
+    )
+
+
 def _ranked_groups(objects: pd.DataFrame) -> list[tuple[int, float, pd.DataFrame]]:
     """One entry per ranked unit: the group if grouped, else each object."""
     if "group_id" in objects.columns and (objects["group_id"] >= 0).all():
@@ -106,7 +114,10 @@ def _ranked_groups(objects: pd.DataFrame) -> list[tuple[int, float, pd.DataFrame
             (int(row.oid), float(row.score), objects.loc[[idx]])
             for idx, row in objects.iterrows()
         ]
-    rows.sort(key=lambda item: -item[1])
+    if _has_display_rank(objects):
+        rows.sort(key=lambda item: float(item[2]["display_rank"].min()))
+    else:
+        rows.sort(key=lambda item: -item[1])
     return rows
 
 

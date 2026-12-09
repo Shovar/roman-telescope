@@ -20,7 +20,7 @@ from .grouping import add_group_scores, containment_groups
 from .ingest import Tile, ingest
 from .morph import morph_all
 from .score import score_all
-from .star import apply_star_penalty, load_reference, star_probability
+from .star import attach_p_star, load_reference, rerank_evidence, star_probability
 from .tables import read_objects, read_parquet, write_objects
 
 
@@ -201,11 +201,15 @@ def run_pipeline(
                     k=int(cfg["star"]["k"]),
                     tau=float(cfg["star"]["tau"]),
                 )
-                scored = apply_star_penalty(
-                    scored, p_star, penalty=bool(cfg["star"]["penalty"])
-                )
+                scored = attach_p_star(scored, p_star)
                 stars = float(np.mean(p_star))
             scored = add_group_scores(scored)
+            if reference and bool(cfg["star"].get("penalty")):
+                scored = rerank_evidence(
+                    scored,
+                    alpha=float(cfg["star"].get("alpha", 0.5)),
+                    min_rank=int(cfg["star"].get("rerank_from", 51)),
+                )
             write_objects(scored, run)
             n_objects = len(scored)
             note = (

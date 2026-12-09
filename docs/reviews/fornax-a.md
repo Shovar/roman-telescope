@@ -111,7 +111,7 @@ Se probaron, sobre las 50 filas revisadas, todas las características razonables
 
 - Los picos **no están a ángulos fijos**: cada estrella tiene 6–8 picos en orientaciones distintas y algunas solo un halo.
 - La simetría axial (θ frente a θ+180°) tampoco discrimina: los discos galácticos son suaves y simétricos, y los brazos no. La estrella más espicada da 0,76 y una galaxia interesante da 6,01.
-- **kNN sobre el embedding DINO** (probabilidad suave `p_star`, validada leave-one-out): acierta 9/12 estrellas y 19/21 interesantes. Pero al aplicarla a los 20.000 objetos, el embedding confunde fuentes compactas con estrellas y **empeora el ranking en todos los puntos de operación**:
+- **kNN sobre el embedding DINO** (`p_star`): separa estrellas de galaxias cuando se mide en su dominio. En las 150 filas etiquetadas de los puestos 51–300, AUC estrella frente a positivo **0,963** y estrella frente a ruido 0,861. Aplicado a *todo* el ranking empeora el top-50:
 
 | configuración | interesantes en top-50 | recall | estrellas en top-50 | precisión |
 |---|---|---|---|---|
@@ -119,7 +119,17 @@ Se probaron, sobre las 50 filas revisadas, todas las características razonables
 | k=8, τ=0,5 (mejor) | 16 | 0,81 | 2 | 0,32 |
 | k=3, τ=0,05 (por defecto) | 11 | 0,57 | 0 | 0,22 |
 
-**Decisión:** la penalización queda implementada (`rarezas.star`, `star.reference: null` por defecto) pero **desactivada**. Con 12 ejemplos no hay evidencia de que compense: elimina estrellas a costa de más objetos buenos. Es una limitación del recorte JPEG, no del pipeline.
+La razón es estructural: en la primera página **todos los positivos revisados ya están dentro** (recall 1,00), así que el hueco que deja una estrella expulsada lo ocupa un vecino sin etiquetar, no un positivo.
+
+**Decisión:** re-rank **con puerta** (`star.penalty: true`, `star.rerank_from: 51`, `star.alpha: 0,5`). Los primeros 50 puestos no se mueven; de ahí en adelante el orden es `score × (1 − α·p_star)`. El run `fornax-a8` conserva los mismos 50 grupos (precisión 0,36, recall 19/19) y en la ventana 51–300:
+
+| métrica (150 etiquetados de 51–300) | sin re-rank | con re-rank |
+|---|---|---|
+| positivos en las 20 primeras | 0,25 (5/20) | 0,35 (7/20) |
+| positivos en las 50 primeras | 0,24 (12/50) | 0,34 (17/50) |
+| estrellas en las 50 primeras | 3 | 0 |
+
+Con 10 semillas de IForest la mejora es **10/10** (Δ@20 +0,135 de media, mínimo +0,10), por encima del ruido de base. La ventana 51–300 es dura por sí misma: 110 de sus 150 objetos revisados son ruido.
 
 ### 3. Tope por flujo (solo documentación)
 
@@ -140,18 +150,18 @@ Con eso medido se probaron dos penalizaciones blandas sobre el ranking (sin toca
 - **Compacidad + tamaño** (`C` alto y `npix` bajo): separa en mediana (ruido C≈3,7 frente a interesantes 2,5–3,0) pero con solape. Barrido `score × (1 − p)`: el ruido baja de 9 a 3 en el top-50, pero los interesantes bajan de 20 a 15 y la precisión cae 0,04–0,09. Al sacar un ruido del top entra otro. Descartada.
 - El término `s_morph` actual premia cualquier morfología extrema, compacidad de artefacto incluida. Es una debilidad conocida del diseño, pero corregirla exige otra señal de rareza, no un umbral.
 
-**`p_star` queda como campo informativo** (`star.penalty: false`): estrellas mediana 0,85, objetos raros 0,15, negativos 0,50, y solo 715 de 20.000 objetos superan 0,8. Sirve para que la explicación diga "podría ser una estrella"; no altera el ranking (run `fornax-a7`, misma precisión que `fornax-a4` reetiquetado).
+**`p_star` es además un campo de ficha** (mediana: estrellas 0,88; raros 0,24; otros negativos 0,41; solo 715 de 20.000 objetos superan 0,8). La explicación puede decir "podría ser una estrella (kNN 0,88)" sin que el LLM decida el score.
 
 Las etiquetas están en `docs/reviews/fornax-a-positivos.png` (positivos y dudas ampliados) para revisión humana: todas las métricas dependen de ellas. El par 120582/120583 sigue ocupando dos puestos porque la contención no los une: son dos piezas del mismo arco ninguna de las cuales contiene a la otra, y el `duplicado` es una decisión de etiqueta, no una regla geométrica.
 
-Para probar el kNN de estrellas en su dominio real hay una hoja de etiquetado del top 200–300 (150 objetos muestreados, con botones por objeto y exportación CSV): `docs/reviews/fornax-a-top300-labeling.html`. Se regenera con `uv run python scripts/make_label_sheet.py`. El CSV exportado se evalúa con `rarezas.regression` y sirve para medir un re-ranker de estrellas sin el sesgo de muestra del top-50.
+La ventana 51–300 ya está etiquetada (150 objetos, `docs/reviews/fornax-a-top300-labels.csv`; hoja en `fornax-a-top300-labeling.html`, regenerable con `uv run python scripts/make_label_sheet.py`). Es la que mide el re-rank sin el sesgo del top-50: 30 positivos, 10 estrellas y 110 ruidos.
 
 
 | corrección | resultado |
 |---|---|
 | taxonomía | categorías observables + `positivo_raro`; 19 positivos, 120078 elíptica, 120582 duplicado |
 | fragmentación | contención `max(kron, huella)`: 4 fragmentos → 1 grupo, recall 19/19, precisión 0,36 |
-| estrellas | sin separación fiable en este JPEG; penalización implementada y desactivada |
+| estrellas | kNN con puerta desde el puesto 51: top-50 intacto, +0,10 de precisión en 51–300 (10/10 semillas) |
 | tope por flujo | documentado: descarta solo fuentes compactas débiles (`npix ≤ 49`) |
 | validación | otra región ≈0,4 de precisión; malla 64 confirmada |
 

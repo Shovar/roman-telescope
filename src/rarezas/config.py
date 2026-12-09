@@ -46,7 +46,14 @@ DEFAULT_CONFIG: dict = {
     },
     "cutout": {"min_side": 64, "kron_scale": 3.0, "size": 96, "asinh_a": 0.1},
     "group": {"scale": 1.0},
-    "star": {"reference": None, "k": 3, "tau": 0.05, "penalty": False},
+    "star": {
+        "reference": None,
+        "k": 3,
+        "tau": 0.05,
+        "penalty": False,
+        "alpha": 0.5,
+        "rerank_from": 51,
+    },
     "embed": {"model": "facebook/dinov2-small", "batch": 128, "device": "auto"},
     "score": {
         "pca_dims": 32,
@@ -131,6 +138,10 @@ def validate(cfg: dict) -> None:
         raise ConfigError("star.k debe ser >= 1")
     if not 0 < float(cfg["star"]["tau"]) <= 1:
         raise ConfigError("star.tau debe estar en (0, 1]")
+    if not 0 < float(cfg["star"]["alpha"]) <= 1:
+        raise ConfigError("star.alpha debe estar en (0, 1]")
+    if int(cfg["star"]["rerank_from"]) < 1:
+        raise ConfigError("star.rerank_from debe ser >= 1")
 
 
 def load_config(path: Path | None = None) -> dict:
