@@ -45,6 +45,8 @@ DEFAULT_CONFIG: dict = {
         "max_objects": 20000,
     },
     "cutout": {"min_side": 64, "kron_scale": 3.0, "size": 96, "asinh_a": 0.1},
+    "group": {"scale": 1.0},
+    "star": {"reference": None, "k": 3, "tau": 0.05},
     "embed": {"model": "facebook/dinov2-small", "batch": 128, "device": "auto"},
     "score": {
         "pca_dims": 32,
@@ -122,6 +124,12 @@ def validate(cfg: dict) -> None:
         raise ConfigError("filter.border_px no puede superar flag_border_px")
     if not 0 <= cfg["detect"]["threshold_sigma"] <= 20:
         raise ConfigError("detect.threshold_sigma fuera de rango")
+    if cfg["group"]["scale"] <= 0:
+        raise ConfigError("group.scale debe ser positivo")
+    if int(cfg["star"]["k"]) < 1:
+        raise ConfigError("star.k debe ser >= 1")
+    if not 0 < float(cfg["star"]["tau"]) <= 1:
+        raise ConfigError("star.tau debe estar en (0, 1]")
 
 
 def load_config(path: Path | None = None) -> dict:

@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from .config import load_run
-from .tables import read_objects
+from .tables import read_parquet
 
 LABEL_PRIORITY = ("interesting", "mundane", "fragment", "star", "noise")
 
@@ -33,7 +33,7 @@ def load_labels(path: Path) -> pd.DataFrame:
 
 def _ranked_groups(objects: pd.DataFrame) -> list[tuple[int, float, pd.DataFrame]]:
     """One entry per ranked unit: the group if grouped, else each object."""
-    if "group_id" in objects.columns and objects["group_id"].notna().all():
+    if "group_id" in objects.columns and (objects["group_id"] >= 0).all():
         score_col = "group_score" if "group_score" in objects.columns else "score"
         rows = [
             (int(gid), float(group[score_col].max()), group)
@@ -108,7 +108,7 @@ def evaluate_run(
     tol: float = 5.0,
 ) -> dict:
     return evaluate_top(
-        read_objects(load_run(Path(run_dir))),
+        read_parquet(load_run(Path(run_dir)).objects),
         load_labels(labels_path),
         top=top,
         tol=tol,
@@ -133,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
         f"top{result['top']}: precisión={result['precision_at_top']:.2f} "
         f"({result['interesting_in_top']} interesantes), "
         f"recall={result['recall']:.2f} "
-        f"({result['interesting_in_top']}/{result['interesting_total']})"
+        f"({len(result['recall_oids'])}/{result['interesting_total']})"
     )
     print(f"composición: {composition}")
     print(f"interesantes encontrados: {result['recall_oids']}")

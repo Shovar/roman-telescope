@@ -22,6 +22,9 @@ OBJECT_SCHEMA: dict[str, str] = {
     "flux": "float32",
     "peak": "float32",
     "npix": "int32",
+    "a": "float32",
+    "b": "float32",
+    "theta": "float32",
     "ellipticity": "float32",
     "C": "float32",
     "A": "float32",
@@ -38,9 +41,22 @@ OBJECT_SCHEMA: dict[str, str] = {
     "fwhm": "float32",
     "kron_radius": "float32",
     "saturation_frac": "float32",
+    "p_star": "float32",
     "color_index": "float32",
     "neighbor_dist": "list<float32>",
     "tile_id": "int32",
+    "child_of": "int64",
+    "group_id": "int64",
+    "group_size": "int32",
+    "group_score": "float32",
+    "group_best": "int64",
+}
+
+INT_DEFAULTS = {
+    "child_of": -1,
+    "group_id": -1,
+    "group_best": -1,
+    "group_size": 0,
 }
 
 
@@ -58,12 +74,16 @@ def parquet_schema(path: Path) -> pa.Schema:
     return pq.read_schema(Path(path))
 
 
-def _default(dtype: str, n: int, index: pd.Index):
+def _default(col: str, dtype: str, n: int, index: pd.Index):
     if dtype.startswith("list<"):
         inner = np.int64 if dtype == "list<int64>" else np.float32
         return [np.zeros(0, dtype=inner) for _ in range(n)]
     if dtype in {"int32", "int64"}:
-        return np.arange(n, dtype=np.int64) if dtype == "int64" else np.zeros(n, np.int32)
+        if col in INT_DEFAULTS:
+            return np.full(n, INT_DEFAULTS[col], dtype=np.int64)
+        if col == "oid":
+            return np.arange(n, dtype=np.int64)
+        return np.zeros(n, np.int32)
     return [np.nan] * n
 
 
@@ -74,7 +94,7 @@ def normalize_objects(df: pd.DataFrame) -> pd.DataFrame:
         if col in df.columns:
             values = df[col]
         else:
-            values = pd.Series(_default(dtype, n, df.index), index=df.index)
+            values = pd.Series(_default(col, dtype, n, df.index), index=df.index)
         if dtype.startswith("list<"):
             inner = np.int64 if dtype == "list<int64>" else np.float32
             values = pd.Series(

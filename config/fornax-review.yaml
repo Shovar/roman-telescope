@@ -1,0 +1,10 @@
+# EXPERIMENT ONLY: this configuration degrades the ranking (precision 0.40 ->
+# 0.22, recall 1.00 -> 0.57 on the reviewed set).  It is kept so the finding can
+# be reproduced.  For normal runs leave star.reference at null.
+#
+# Prototype calibration: use the reviewed Fornax A rows to estimate the soft
+# star penalty.  A real survey would replace it with an official star catalogue.
+star:
+  reference: docs/reviews/fornax-a-labels.csv
+  k: 3
+  tau: 0.05

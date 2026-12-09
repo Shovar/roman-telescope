@@ -13,7 +13,8 @@ def _footprint_oids(objs: pd.DataFrame, injected) -> set[int]:
 
 
 def _hits_in_top(objs: pd.DataFrame, injected_list, fraction: float) -> int:
-    ranked = objs.sort_values("score", ascending=False).reset_index(drop=True)
+    score_col = "group_score" if "group_score" in objs.columns else "score"
+    ranked = objs.sort_values(score_col, ascending=False).reset_index(drop=True)
     cutoff = max(1, int(np.ceil(len(ranked) * fraction)))
     top = set(ranked.loc[: cutoff - 1, "oid"])
     # Extended injected objects (rings, arcs, tails) are deblended by SEP into

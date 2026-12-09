@@ -13,7 +13,7 @@ from .ingest import Tile
 
 COLUMNS = [
     "x", "y", "flux", "peak", "npix", "a", "b", "theta", "fwhm",
-    "saturation_frac", "x0", "y0", "size", "tile_id",
+    "kron_radius", "saturation_frac", "x0", "y0", "size", "tile_id",
 ]
 
 
@@ -55,6 +55,18 @@ def detect_tile(lum: np.ndarray, tile: Tile, cfg: dict) -> pd.DataFrame:
         [float(saturated[segmap == i + 1].mean()) for i in range(len(objects))],
         dtype=float,
     )
+    seg_ids = np.arange(1, len(objects) + 1)
+    kron = sep.kron_radius(
+        sub,
+        objects["x"],
+        objects["y"],
+        objects["a"],
+        objects["b"],
+        objects["theta"],
+        6.0,
+        seg_id=seg_ids,
+        segmap=segmap,
+    )[0]
     df = pd.DataFrame(
         {
             "x": objects["x"].astype(float),
@@ -65,6 +77,7 @@ def detect_tile(lum: np.ndarray, tile: Tile, cfg: dict) -> pd.DataFrame:
             "a": objects["a"].astype(float),
             "b": objects["b"].astype(float),
             "theta": objects["theta"].astype(float),
+            "kron_radius": np.asarray(kron, dtype=float),
             "saturation_frac": sat_frac,
         }
     )

@@ -16,6 +16,17 @@ filter:
   saturation_drop: 0.05
   saturation_flag: 0.01
   max_objects: 20000
+group:
+  # Containment scale over max(kron_radius, footprint radius).  1.0 already
+  # reaches the Fornax A fragments; larger values start merging real pairs.
+  scale: 1.0
+star:
+  # Reviewed examples used to calibrate the soft star penalty.  null disables
+  # it.  A real survey would point this at an official star catalogue instead
+  # of a review file.
+  reference: null
+  k: 3
+  tau: 0.05
 cutout:
   min_side: 64
   kron_scale: 3.0

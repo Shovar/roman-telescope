@@ -16,9 +16,11 @@ from .cutout import cutout_all
 from .detect import detect_all
 from .embed import embed_all
 from .filtering import apply_filters, assign_oids, dedupe
+from .grouping import add_group_scores, containment_groups
 from .ingest import Tile, ingest
 from .morph import morph_all
 from .score import score_all
+from .star import apply_star_penalty, load_reference, star_probability
 from .tables import read_objects, read_parquet, write_objects
 
 
@@ -32,6 +34,7 @@ STEPS: tuple[str, ...] = (
     "dedupe",
     "filter",
     "ids",
+    "group",
     "cutout",
     "embed",
     "morph",
@@ -149,6 +152,16 @@ def run_pipeline(
             write_objects(kept, run)
             n_objects = len(kept)
             note = f"objects={n_objects}"
+        elif step == "group":
+            if not run.objects.exists():
+                raise PipelineError("ejecuta antes ids")
+            current = read_objects(run)
+            grouped = containment_groups(current, float(cfg["group"]["scale"]))
+            write_objects(grouped, run)
+            n_objects = len(grouped)
+            n_groups = int(grouped["group_id"].nunique())
+            n_children = int((grouped["child_of"] >= 0).sum())
+            note = f"groups={n_groups} children={n_children}"
         elif step == "cutout":
             if not run.objects.exists():
                 raise PipelineError("ejecuta antes detect")
@@ -177,9 +190,26 @@ def run_pipeline(
                 raise PipelineError("ejecuta antes embed")
             current = read_objects(run)
             scored = score_all(current, np.load(run.embeddings), cfg)
+            reference = cfg["star"].get("reference")
+            stars = 0.0
+            if reference:
+                labels = load_reference(Path(reference))
+                p_star = star_probability(
+                    scored,
+                    np.load(run.embeddings),
+                    labels,
+                    k=int(cfg["star"]["k"]),
+                    tau=float(cfg["star"]["tau"]),
+                )
+                scored = apply_star_penalty(scored, p_star)
+                stars = float(np.mean(p_star))
+            scored = add_group_scores(scored)
             write_objects(scored, run)
             n_objects = len(scored)
-            note = f"scored={n_objects} top_score={scored['score'].max():.3f}"
+            note = (
+                f"scored={n_objects} top_group_score={scored['group_score'].max():.3f} "
+                f"mean_p_star={stars:.3f}"
+            )
         else:  # pragma: no cover - STEPS is closed
             raise PipelineError(f"paso no implementado: {step}")
         _log(run, step, perf_counter() - started, n_objects, note)

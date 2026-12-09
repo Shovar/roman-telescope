@@ -71,3 +71,59 @@
 - Los aciertos son los esperados en morfología: discos de canto con warp o lane de polvo, pares en interacción, irregulares de bajo brillo, una espiral barrada y un posible anillo.
 
 **Decisión: avanzar al hito 5** (LLM + app). La contaminación por estrellas/ruido se mitiga en la explicación (el modelo puede etiquetar "probable estrella/artefacto") y, si molesta en la demo, se aborda después con un paso de calidad específico (detección de picos de difracción), sin reajustar los pesos del ranking a esta imagen.
+
+## Pasada de corrección (posterior a la puerta)
+
+Se revisaron las prioridades en este orden: fragmentación, estrellas, tope por flujo y validación. La referencia cuantitativa es `rarezas.regression` sobre las 50 filas de `fornax-a-labels.csv`, emparejadas por posición (los `oid` cambian con cada detección).
+
+### 1. Fragmentación
+
+- **`deblend_cont` no sirve aquí.** Barrido 0,005→0,1: los fragmentos junto a objetos grandes *suben* de 23 a 61 y la cobertura de etiquetas baja de 50/50 a 36/50, porque SEP fusiona pares reales en interacción. Se mantiene 0,005.
+- **La premisa de `2,5×Kron` no se cumple en esta imagen.** El radio de Kron de SEP es de cuantil, no de extensión: el núcleo de Fornax A tiene Kron 1,6 px frente a un radio de huella de 60 px. Con 2,5×Kron ningún fragmento entraba en la elipse (estaban a 33–68 px).
+- **Solución: contención sobre `max(kron, radio de huella)`**, escala 1,0. Agrupa 268 objetos (1,3 %); los 4 fragmentos revisados pasan a ser hijos del núcleo. Cada miembro conserva su recorte y su score; solo el ranking del informe colapsa a un grupo (`group_score = max(miembro)`).
+- **Resultado:** los 4 fragmentos dejan de ocupar 4 puestos (composición `fragment=0`) y se retienen **21/21 interesantes** (recall 1,00). Precisión@50 0,40 frente a 0,42: la agrupación es neutra en precisión, como se esperaba; su valor está en que un mismo objeto ya no ocupa varios puestos.
+- **Lección de implementación:** el recorte de grupo no debe alimentar el embedding. Al hacerlo, cambiaban ~300 vectores y con ellos LOF/aislamiento de 14.000 objetos, y el top-50 se barajaba. El embedding usa siempre el recorte individual; el recorte de unión se guarda aparte (`group_<oid>.png`) solo para mostrar el grupo.
+
+### 2. Estrellas con picos
+
+Se probaron, sobre las 50 filas revisadas, todas las características razonables y **ninguna separa estrellas de galaxias interesantes en este JPEG**:
+
+| Característica | Estrellas (p10–p90) | Interesantes (p10–p90) |
+|---|---|---|
+| `r50` (SEP, 50 % de flujo) | 1,4–10,4 px | 2,4–9,8 px |
+| FWHM del núcleo | 5,7–22,9 px | 4,8–16,6 px |
+| ratios radiales f2/f5, f5/f10 | 0,18–0,55 / 0,30–0,68 | 0,18–0,48 / 0,31–0,66 |
+| contraste axial por rayo (p90) | 0,80–1,92 | 1,00–2,24 |
+| elipticidad | 0,01–0,51 | 0,02–0,67 |
+
+- Los picos **no están a ángulos fijos**: cada estrella tiene 6–8 picos en orientaciones distintas y algunas solo un halo.
+- La simetría axial (θ frente a θ+180°) tampoco discrimina: los discos galácticos son suaves y simétricos, y los brazos no. La estrella más espicada da 0,76 y una galaxia interesante da 6,01.
+- **kNN sobre el embedding DINO** (probabilidad suave `p_star`, validada leave-one-out): acierta 9/12 estrellas y 19/21 interesantes. Pero al aplicarla a los 20.000 objetos, el embedding confunde fuentes compactas con estrellas y **empeora el ranking en todos los puntos de operación**:
+
+| configuración | interesantes en top-50 | recall | estrellas en top-50 | precisión |
+|---|---|---|---|---|
+| sin penalización | 20 | 1,00 | 10 | 0,40 |
+| k=8, τ=0,5 (mejor) | 16 | 0,81 | 2 | 0,32 |
+| k=3, τ=0,05 (por defecto) | 11 | 0,57 | 0 | 0,22 |
+
+**Decisión:** la penalización queda implementada (`rarezas.star`, `star.reference: null` por defecto) pero **desactivada**. Con 12 ejemplos no hay evidencia de que compense: elimina estrellas a costa de más objetos buenos. Es una limitación del recorte JPEG, no del pipeline.
+
+### 3. Tope por flujo (solo documentación)
+
+Medición sobre el recorte: 136.377 detecciones → 105.515 tras deduplicar → 58.366 tras filtros → **20.000 conservadas**. El corte de flujo (543,1) descarta 38.366 objetos con `npix` mediana 9, p99 27 y máximo 49; **ninguno con `npix ≥ 100`**. Las 24 mayores descartadas (35–49 px) son fuentes débiles y compactas. Como el flujo escala con el área, el tope conserva todo lo extendido (anillos, arcos, colas) en este recorte. **Limitación aceptada:** se pierden fuentes compactas débiles por debajo de ese flujo; no afecta a la morfología rara de la revisión.
+
+### 4. Validación
+
+- **Otra región** (`8000,2000,4000,4000`, run `fornax-b1`): top-20 con ~8 objetos interesantes (discos de canto, galaxias de cara, una raya roja), 3 estrellas y el resto ruido. Precisión ≈0,4, la misma que en Fornax A. El ranking generaliza; los tipos de acierto son los mismos.
+- **Malla de fondo** (comprobación del tope): con `background_box` 64/128/256 la cobertura de las 50 etiquetas es 50/50, 41/50 y 42/50. Una malla mayor **absorbe** estructura débil extendida; 64 es la mejor opción y confirma que el tope por flujo no oculta objetos extendidos en este recorte.
+
+### Resumen de la pasada
+
+| corrección | resultado |
+|---|---|
+| fragmentación | contención `max(kron, huella)`: 4 fragmentos → 1 grupo, recall 21/21, precisión 0,40 |
+| estrellas | sin separación fiable en este JPEG; penalización implementada y desactivada |
+| tope por flujo | documentado: descarta solo fuentes compactas débiles (`npix ≤ 49`) |
+| validación | otra región ≈0,4 de precisión; malla 64 confirmada |
+
+
