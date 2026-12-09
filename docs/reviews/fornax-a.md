@@ -131,6 +131,8 @@ Con eso medido se probaron dos penalizaciones blandas sobre el ranking (sin toca
 
 Las etiquetas están en `docs/reviews/fornax-a-positivos.png` (21 positivos + 2 dudas ampliados) para revisión humana: todas las métricas dependen de ellas.
 
+Para probar el kNN de estrellas en su dominio real hay una hoja de etiquetado del top 200–300 (150 objetos muestreados, con botones por objeto y exportación CSV): `docs/reviews/fornax-a-top300-labeling.html`. Se regenera con `uv run python scripts/make_label_sheet.py`. El CSV exportado se evalúa con `rarezas.regression` y sirve para medir un re-ranker de estrellas sin el sesgo de muestra del top-50.
+
 
 | corrección | resultado |
 |---|---|
