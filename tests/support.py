@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
+import yaml
 from PIL import Image
 
 EMBED_DIM = 384
+
+VOCAB: dict = yaml.safe_load(
+    (Path(__file__).parent.parent / "config" / "vocab.yaml").read_text()
+)
 
 
 class FakeEmbedder:
