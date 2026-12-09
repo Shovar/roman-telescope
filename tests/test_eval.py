@@ -18,6 +18,8 @@ def test_corpus_shape_and_coverage():
     kinds = Counter(q["kind"] for q in qs)
     assert kinds["clarify"] == 2 and kinds["similar_to"] == 2 and kinds["vocab"] == 4
     assert all(q["text"] and q["expected"] for q in qs)
+    assert all("{{top_oid}}" not in q["text"] for q in qs)
+    assert all(q["expected"].get("similar_to") == 42 for q in qs if q["kind"] == "similar_to")
 
 
 def test_canonical_rules():

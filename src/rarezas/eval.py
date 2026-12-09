@@ -24,10 +24,12 @@ def _substitute(value, top_oid: int | None):
         return {key: _substitute(item, top_oid) for key, item in value.items()}
     if isinstance(value, list):
         return [_substitute(item, top_oid) for item in value]
-    if value == "{{top_oid}}":
+    if isinstance(value, str) and "{{top_oid}}" in value:
         if top_oid is None:
             raise ValueError("el corpus usa {{top_oid}} y no se indicó ningún oid")
-        return int(top_oid)
+        if value.strip() == "{{top_oid}}":
+            return int(top_oid)
+        return value.replace("{{top_oid}}", str(int(top_oid)))
     return value
 
 
@@ -38,7 +40,7 @@ def load_queries(path: Path, top_oid: int | None = None) -> list[dict]:
         raise ValueError("el corpus de consultas debe ser una lista")
     return [
         {
-            "text": str(item["text"]),
+            "text": str(_substitute(item["text"], top_oid)),
             "expected": _substitute(item.get("expected", {}), top_oid),
             "kind": str(item["kind"]),
         }
