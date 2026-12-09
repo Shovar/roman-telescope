@@ -3,12 +3,15 @@
 The reviewed 50 rows all come from the very top of the ranking, so a star
 classifier calibrated on them has never seen the bulk of the population.
 This script renders ~150 objects from the top 200-300 window as one HTML file
-with per-object label buttons and a CSV export, so the same objects can be
+with per-object category buttons and a CSV export, so the same objects can be
 labelled in their own domain.
+
+Labels are observable categories; several can be combined (``canto +
+interaccion-posible``).  ``positivo_raro`` is derived for ranking metrics.
 
 Usage:
     uv run python scripts/make_label_sheet.py \
-        --run runs/fornax-a6 --rank-from 51 --rank-to 300 --sample 150 \
+        --run runs/fornax-a7 --rank-from 51 --rank-to 300 --sample 150 \
         --out docs/reviews/fornax-a-top300-labeling.html
 """
 
@@ -17,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import io
+import json
 import random
 from pathlib import Path
 
@@ -28,13 +32,40 @@ from PIL import Image
 from rarezas.detect import luminance
 from rarezas.imageio import load_rgb
 
-LABELS = [
-    ("interesting", "interesante"),
-    ("star", "estrella"),
-    ("noise", "ruido"),
-    ("fragment", "fragmento"),
-    ("mundane", "mundano"),
+# Order matters only for display; the export keeps the click order.
+CATEGORIES = [
+    ("canto", "canto"),
+    ("canto-warp", "canto warp"),
+    ("irregular", "irregular"),
+    ("espiral", "espiral"),
+    ("espiral-barra", "espiral barrada"),
+    ("compacta", "compacta"),
+    ("eliptica", "elíptica"),
+    ("difusa", "difusa"),
+    ("anillo", "anillo"),
+    ("anillo-posible", "anillo posible"),
+    ("lane-polvo", "lane de polvo"),
+    ("interaccion", "interacción"),
+    ("interaccion-posible", "interacción posible"),
+    ("vecina", "vecina"),
+    ("estrella", "estrella"),
+    ("ruido", "ruido"),
+    ("duplicado", "duplicado"),
 ]
+
+POSITIVE = {
+    "canto",
+    "canto-warp",
+    "lane-polvo",
+    "interaccion",
+    "interaccion-posible",
+    "irregular",
+    "espiral",
+    "espiral-barra",
+    "compacta",
+    "anillo",
+    "anillo-posible",
+}
 
 
 def _ranked_groups(objects: pd.DataFrame) -> pd.DataFrame:
@@ -115,6 +146,7 @@ def build(run_dir: Path, rank_from: int, rank_to: int, sample: int, seed: int) -
                 "y": round(float(row.y), 2),
                 "group_size": int(row.group_size),
                 "label": "",
+                "positivo_raro": "",
                 "note": "",
             }
         )
@@ -123,7 +155,7 @@ def build(run_dir: Path, rank_from: int, rank_to: int, sample: int, seed: int) -
 
 def _html(cards: list[dict]) -> str:
     buttons = "\n".join(
-        f'<button data-label="{key}">{text}</button>' for key, text in LABELS
+        f'<button data-token="{key}">{text}</button>' for key, text in CATEGORIES
     )
     cells = []
     for card in cards:
@@ -135,15 +167,17 @@ def _html(cards: list[dict]) -> str:
         <header><b>#{card['rank']}</b> oid {card['oid']}
           {'· grupo ' + str(card['group_size']) if card['group_size'] > 1 else ''}</header>
         <div class="buttons">{buttons}</div>
+        <input class="note" placeholder="nota (p. ej. duplicado 120583)">
       </article>"""
         )
+    positive = json.dumps(sorted(POSITIVE))
     return f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <title>Etiquetado top {cards[0]['rank']}–{cards[-1]['rank']}</title>
 <style>
   body {{ background:#111; color:#eee; font:13px system-ui,sans-serif; margin:16px; }}
   h1 {{ font-size:16px; font-weight:600; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(185px,1fr)); gap:10px; }}
   .card {{ background:#1b1b1b; border:1px solid #333; border-radius:6px; padding:6px; }}
   .card img {{ width:100%; display:block; border-radius:4px; }}
   .card header {{ font-size:11px; color:#aaa; margin:5px 0; }}
@@ -151,9 +185,10 @@ def _html(cards: list[dict]) -> str:
   .buttons button {{ font-size:10px; padding:3px 5px; border:1px solid #444; background:#262626;
                      color:#ddd; border-radius:3px; cursor:pointer; }}
   .buttons button.on {{ background:#2f6d4f; border-color:#49a97a; color:#fff; }}
-  .card[data-label="star"] {{ border-color:#8a7a2a; }}
-  .card[data-label="noise"] {{ border-color:#6a4a8a; }}
-  .card[data-label="interesting"] {{ border-color:#3b7; }}
+  .note {{ width:100%; box-sizing:border-box; margin-top:4px; font-size:10px; padding:2px 4px;
+           background:#151515; color:#ccc; border:1px solid #333; border-radius:3px; }}
+  .card[data-positive="1"] {{ border-color:#3b7; }}
+  .card[data-positive="0"] {{ border-color:#555; }}
   .bar {{ position:sticky; bottom:0; background:#111; padding:10px 0; border-top:1px solid #333; }}
   textarea {{ width:100%; height:90px; background:#1b1b1b; color:#ccc; border:1px solid #333;
               font:11px monospace; }}
@@ -161,10 +196,8 @@ def _html(cards: list[dict]) -> str:
   button.action {{ padding:6px 10px; background:#2c5; border:0; border-radius:4px; cursor:pointer; }}
 </style></head><body>
 <h1>Etiquetado de objetos en su propio rango (top {cards[0]['rank']}–{cards[-1]['rank']})</h1>
-<p>Pulsa una etiqueta por objeto. Se guarda en el navegador; exporta el CSV al terminar.
-Criterio: <b>interesante</b> = morfología rara real; <b>estrella</b> = fuente puntual con picos/halo;
-<b>ruido</b> = mancha de JPEG sin estructura; <b>fragmento</b> = parte de un objeto mayor;
-<b>mundano</b> = galaxia normal.</p>
+<p>Pulsa una o varias categorías por objeto (el orden de clic define la principal).
+<b>positivo_raro</b> se calcula solo. Se guarda en el navegador; exporta el CSV al terminar.</p>
 <div class="grid">{''.join(cells)}</div>
 <div class="bar">
   <div class="counts" id="counts"></div>
@@ -173,40 +206,58 @@ Criterio: <b>interesante</b> = morfología rara real; <b>estrella</b> = fuente p
   <button class="action" id="reset">Borrar todo</button>
 </div>
 <script>
-const cards = [...document.querySelectorAll('.card')].map(c => ({{
-  oid: c.dataset.oid, rank: c.dataset.rank, x: c.dataset.x, y: c.dataset.y
-}}));
+const POSITIVE = new Set({positive});
 const KEY = 'labels-{cards[0]['rank']}-{cards[-1]['rank']}';
 let state = JSON.parse(localStorage.getItem(KEY) || '{{}}');
 
+function tokensOf(card) {{ return state[card.dataset.oid] || []; }}
+function isPositive(tokens) {{ return tokens.some(t => POSITIVE.has(t)) ? 1 : 0; }}
+
 function render() {{
-  let counts = {{}};
+  let counts = {{}}, positives = 0, done = 0;
   document.querySelectorAll('.card').forEach(card => {{
-    const oid = card.dataset.oid;
-    const label = state[oid] || '';
-    card.dataset.label = label;
-    if (label) counts[label] = (counts[label] || 0) + 1;
+    const tokens = tokensOf(card);
+    if (tokens.length) done += 1;
+    const pos = isPositive(tokens);
+    if (pos) positives += 1;
+    card.dataset.positive = pos;
     card.querySelectorAll('button').forEach(b =>
-      b.classList.toggle('on', b.dataset.label === label));
+      b.classList.toggle('on', tokens.includes(b.dataset.token)));
+    const note = state['note:' + card.dataset.oid] || '';
+    card.querySelector('.note').value = note;
   }});
   document.getElementById('counts').textContent =
-    Object.entries(counts).map(([k, v]) => `${{k}}: ${{v}}`).join('   ') +
-    `   total: ${{Object.keys(state).length}}/${{cards.length}}`;
-  const lines = ['oid,rank,x,y,label'];
-  cards.forEach(c => lines.push([c.oid, c.rank, c.x, c.y, state[c.oid] || ''].join(',')));
+    `positivos: ${{positives}}   etiquetados: ${{done}}/${{cards.length}}`;
+  const lines = ['oid,rank,x,y,label,positivo_raro,note'];
+  cards.forEach(c => {{
+    const t = tokensOf(c);
+    const note = (state['note:' + c.oid] || '').replaceAll(',', ';');
+    lines.push([c.oid, c.rank, c.x, c.y, t.join(' + '), t.length ? isPositive(t) : '', note].join(','));
+  }});
   document.getElementById('csv').value = lines.join('\\n');
 }}
 
+const cards = [...document.querySelectorAll('.card')].map(c => ({{
+  oid: c.dataset.oid, rank: c.dataset.rank, x: c.dataset.x, y: c.dataset.y
+}}));
+
 document.querySelectorAll('.card').forEach(card => {{
+  const oid = card.dataset.oid;
   card.querySelectorAll('button').forEach(btn => {{
     btn.onclick = () => {{
-      const oid = card.dataset.oid;
-      state[oid] = state[oid] === btn.dataset.label ? undefined : btn.dataset.label;
-      if (!state[oid]) delete state[oid];
+      const tokens = tokensOf(card).slice();
+      const i = tokens.indexOf(btn.dataset.token);
+      if (i >= 0) tokens.splice(i, 1); else tokens.push(btn.dataset.token);
+      state[oid] = tokens;
       localStorage.setItem(KEY, JSON.stringify(state));
       render();
     }};
   }});
+  card.querySelector('.note').oninput = event => {{
+    state['note:' + oid] = event.target.value;
+    localStorage.setItem(KEY, JSON.stringify(state));
+    render();
+  }};
 }});
 document.getElementById('download').onclick = () => {{
   const blob = new Blob([document.getElementById('csv').value], {{type: 'text/csv'}});
@@ -226,7 +277,7 @@ render();
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="hoja de etiquetado HTML autocontenida")
-    parser.add_argument("--run", default="runs/fornax-a6")
+    parser.add_argument("--run", default="runs/fornax-a7")
     parser.add_argument("--rank-from", type=int, default=51)
     parser.add_argument("--rank-to", type=int, default=300)
     parser.add_argument("--sample", type=int, default=150)

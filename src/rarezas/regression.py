@@ -3,6 +3,10 @@
 Reviewed labels are matched by position, never by ``oid``: oids are reassigned
 whenever detection changes, so a label must survive a new run as long as the
 object is still found within ``tol`` pixels.
+
+Labels are observable categories, not a single "interesting" verdict.  A row
+may combine several with ``+`` (``canto + interaccion-posible``), and
+``positivo_raro`` is the binary used for ranking metrics.
 """
 
 from __future__ import annotations
@@ -17,17 +21,75 @@ import pandas as pd
 from .config import load_run
 from .tables import read_parquet
 
-LABEL_PRIORITY = ("interesting", "mundane", "fragment", "star", "noise")
+CATEGORIES = frozenset(
+    {
+        "canto",
+        "canto-warp",
+        "lane-polvo",
+        "interaccion",
+        "interaccion-posible",
+        "vecina",
+        "irregular",
+        "espiral",
+        "espiral-barra",
+        "compacta",
+        "eliptica",
+        "anillo",
+        "anillo-posible",
+        "difusa",
+        "estrella",
+        "ruido",
+        "duplicado",
+    }
+)
+
+# Categories that make an object rare enough to report.
+POSITIVE_CATEGORIES = frozenset(
+    {
+        "canto",
+        "canto-warp",
+        "lane-polvo",
+        "interaccion",
+        "interaccion-posible",
+        "irregular",
+        "espiral",
+        "espiral-barra",
+        "compacta",
+        "anillo",
+        "anillo-posible",
+    }
+)
+
+
+def label_tokens(label: str) -> list[str]:
+    return [token.strip() for token in str(label).split("+") if token.strip()]
+
+
+def primary_label(label: str) -> str:
+    tokens = label_tokens(label)
+    return tokens[0] if tokens else "sin-etiqueta"
+
+
+def is_positive(label: str) -> bool:
+    return any(token in POSITIVE_CATEGORIES for token in label_tokens(label))
 
 
 def load_labels(path: Path) -> pd.DataFrame:
     labels = pd.read_csv(path)
-    missing = {"oid", "x", "y", "label"} - set(labels.columns)
+    missing = {"oid", "x", "y", "label", "positivo_raro"} - set(labels.columns)
     if missing:
         raise ValueError(f"faltan columnas en {path}: {sorted(missing)}")
-    unknown = set(labels["label"]) - set(LABEL_PRIORITY)
+    unknown = {
+        token
+        for label in labels["label"]
+        for token in label_tokens(label)
+        if token not in CATEGORIES
+    }
     if unknown:
-        raise ValueError(f"etiquetas desconocidas: {sorted(unknown)}")
+        raise ValueError(f"categorías desconocidas: {sorted(unknown)}")
+    values = set(labels["positivo_raro"].dropna().astype(int))
+    if not values <= {0, 1}:
+        raise ValueError("positivo_raro debe ser 0 o 1")
     return labels
 
 
@@ -74,26 +136,30 @@ def evaluate_top(
         owner[closer] = index
     matched = distance <= tol
 
+    positives = labels["positivo_raro"].to_numpy(dtype=int) == 1
     group_labels: list[str] = []
+    group_positive: list[bool] = []
     for index in range(len(selected)):
         hits = np.where((owner == index) & matched)[0]
         if len(hits) == 0:
             group_labels.append("unmatched")
+            group_positive.append(False)
             continue
-        present = {labels["label"].iloc[i] for i in hits}
-        group_labels.append(min(present, key=LABEL_PRIORITY.index))
+        positive_hits = [i for i in hits if positives[i]]
+        chosen = positive_hits[0] if positive_hits else hits[0]
+        group_labels.append(primary_label(labels["label"].iloc[chosen]))
+        group_positive.append(bool(positive_hits))
 
-    interesting = labels.index[labels["label"] == "interesting"]
-    recall_hits = [int(labels.loc[i, "oid"]) for i in interesting if matched[i]]
+    recall_hits = [int(labels.loc[i, "oid"]) for i in np.where(positives & matched)[0]]
     counts = pd.Series(group_labels).value_counts().to_dict()
     return {
         "n_groups": len(selected),
         "top": top,
         "tol": tol,
-        "precision_at_top": counts.get("interesting", 0) / max(1, len(selected)),
-        "interesting_in_top": counts.get("interesting", 0),
-        "interesting_total": len(interesting),
-        "recall": len(recall_hits) / max(1, len(interesting)),
+        "precision_at_top": sum(group_positive) / max(1, len(selected)),
+        "positives_in_top": int(sum(group_positive)),
+        "positives_total": int(positives.sum()),
+        "recall": len(recall_hits) / max(1, int(positives.sum())),
         "recall_oids": recall_hits,
         "composition": counts,
         "group_labels": group_labels,
@@ -131,12 +197,12 @@ def main(argv: list[str] | None = None) -> int:
     composition = " ".join(f"{k}={v}" for k, v in sorted(result["composition"].items()))
     print(
         f"top{result['top']}: precisión={result['precision_at_top']:.2f} "
-        f"({result['interesting_in_top']} interesantes), "
+        f"({result['positives_in_top']} raros), "
         f"recall={result['recall']:.2f} "
-        f"({len(result['recall_oids'])}/{result['interesting_total']})"
+        f"({len(result['recall_oids'])}/{result['positives_total']})"
     )
     print(f"composición: {composition}")
-    print(f"interesantes encontrados: {result['recall_oids']}")
+    print(f"raros encontrados: {result['recall_oids']}")
     return 0
 
 

@@ -18,8 +18,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Labels that describe a genuine, non-stellar object.
-GALAXY_LABELS = ("interesting", "mundane")
+from .regression import is_positive, label_tokens
+
+# Labels that describe a genuine, resolved object (used as the non-star side).
+GALAXY_EXCLUDE = ("estrella", "ruido", "duplicado")
 
 
 def _match(objects: pd.DataFrame, rows: pd.DataFrame, tol: float = 5.0) -> tuple[np.ndarray, np.ndarray]:
@@ -37,11 +39,20 @@ def _match(objects: pd.DataFrame, rows: pd.DataFrame, tol: float = 5.0) -> tuple
     return np.asarray(out_index, dtype=int), np.asarray(row_index, dtype=int)
 
 
+def _is_star(label: str) -> bool:
+    return "estrella" in label_tokens(label)
+
+
+def _is_galaxy(label: str) -> bool:
+    tokens = label_tokens(label)
+    return is_positive(label) and not any(t in tokens for t in GALAXY_EXCLUDE)
+
+
 def reference_sets(
     objects: pd.DataFrame, labels: pd.DataFrame, tol: float = 5.0
 ) -> tuple[np.ndarray, np.ndarray]:
-    stars = labels[labels["label"] == "star"]
-    galaxies = labels[labels["label"].isin(GALAXY_LABELS)]
+    stars = labels[labels["label"].map(_is_star)]
+    galaxies = labels[labels["label"].map(_is_galaxy)]
     star_idx, _ = _match(objects, stars, tol)
     galaxy_idx, _ = _match(objects, galaxies, tol)
     return star_idx, galaxy_idx

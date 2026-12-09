@@ -65,6 +65,7 @@
 ## Recuento y decisión
 
 - **Interesantes: 21 de 50** (criterio del spec: ≥ 10). **La puerta se supera.**
+  *Nota posterior:* esta cifra usa la etiqueta genérica original. Con la taxonomía observable (más abajo) el binario `positivo_raro` deja **19 de 50**, porque 120078 pasa a `elíptica` y 120582 a `duplicado 120583`. La puerta sigue superándose.
 - Estrellas con picos: 12/50. El filtro de estrellas no las elimina porque los picos de difracción del JPEG estirado inflan el FWHM medido por SEP (mediana global 3,74 px; PSF real ≈ 2,8 px). No se han tocado los umbrales para no ajustarlos a esta imagen.
 - Ruido de fondo: ~9/50 (manchas de 18–55 px en el fondo azul moteado del JPEG).
 - Las 4 primeras posiciones son fragmentos de un mismo objeto (el núcleo de Fornax A) y 120582/120583 son el mismo arco: el top 50 contiene ~45 fuentes distintas como mucho.
@@ -76,12 +77,24 @@
 
 Se revisaron las prioridades en este orden: fragmentación, estrellas, tope por flujo y validación. La referencia cuantitativa es `rarezas.regression` sobre las 50 filas de `fornax-a-labels.csv`, emparejadas por posición (los `oid` cambian con cada detección).
 
+### 0. Taxonomía observable
+
+Las etiquetas ya no son un veredicto genérico ("interesante") sino categorías observables, combinables con `+` cuando hay más de un rasgo. La primera del compuesto es la principal.
+
+`canto`, `canto-warp`, `lane-polvo`, `interaccion`, `interaccion-posible`, `vecina`, `irregular`, `espiral`, `espiral-barra`, `compacta`, `eliptica`, `anillo`, `anillo-posible`, `difusa`, `estrella`, `ruido`, `duplicado`.
+
+**`vecina`** solo significa que hay otra galaxia cerca; no afirma relación física. **`interaccion-posible`** indica proximidad o signos sugestivos (puentes, distorsiones, colas) que no se pueden confirmar con esta imagen.
+
+Para las métricas de ranking se deriva **`positivo_raro`**: positivo si el objeto tiene `canto`, `canto-warp`, `lane-polvo`, `interaccion`, `interaccion-posible`, `irregular`, `espiral`, `espiral-barra`, `compacta`, `anillo` o `anillo-posible`; negativo si solo tiene `eliptica`, `difusa`, `estrella`, `ruido` o `duplicado`. `vecina` es un modificador y no basta por sí solo.
+
+El remapeo de las 50 filas deja **19 positivos** (antes 21): 120078 pasa a `eliptica` (sin afirmar deformación) y 120582 a `duplicado 120583`. Los dos casos dudosos (41909 y 23756) pasan a `ruido`. Baseline: precisión@50 0,36, recall 19/19.
+
 ### 1. Fragmentación
 
 - **`deblend_cont` no sirve aquí.** Barrido 0,005→0,1: los fragmentos junto a objetos grandes *suben* de 23 a 61 y la cobertura de etiquetas baja de 50/50 a 36/50, porque SEP fusiona pares reales en interacción. Se mantiene 0,005.
 - **La premisa de `2,5×Kron` no se cumple en esta imagen.** El radio de Kron de SEP es de cuantil, no de extensión: el núcleo de Fornax A tiene Kron 1,6 px frente a un radio de huella de 60 px. Con 2,5×Kron ningún fragmento entraba en la elipse (estaban a 33–68 px).
 - **Solución: contención sobre `max(kron, radio de huella)`**, escala 1,0. Agrupa 268 objetos (1,3 %); los 4 fragmentos revisados pasan a ser hijos del núcleo. Cada miembro conserva su recorte y su score; solo el ranking del informe colapsa a un grupo (`group_score = max(miembro)`).
-- **Resultado:** los 4 fragmentos dejan de ocupar 4 puestos (composición `fragment=0`) y se retienen **21/21 interesantes** (recall 1,00). Precisión@50 0,40 frente a 0,42: la agrupación es neutra en precisión, como se esperaba; su valor está en que un mismo objeto ya no ocupa varios puestos.
+- **Resultado:** los 4 fragmentos dejan de ocupar 4 puestos (composición `duplicado` solo por el par 120582/120583) y se retienen **19/19 raros** (recall 1,00). Precisión@50 0,36, dentro del ruido de semillas (0,34–0,40): la agrupación es neutra en precisión, como se esperaba; su valor está en que un mismo objeto ya no ocupa varios puestos.
 - **Lección de implementación:** el recorte de grupo no debe alimentar el embedding. Al hacerlo, cambiaban ~300 vectores y con ellos LOF/aislamiento de 14.000 objetos, y el top-50 se barajaba. El embedding usa siempre el recorte individual; el recorte de unión se guarda aparte (`group_<oid>.png`) solo para mostrar el grupo.
 
 ### 2. Estrellas con picos
@@ -127,16 +140,17 @@ Con eso medido se probaron dos penalizaciones blandas sobre el ranking (sin toca
 - **Compacidad + tamaño** (`C` alto y `npix` bajo): separa en mediana (ruido C≈3,7 frente a interesantes 2,5–3,0) pero con solape. Barrido `score × (1 − p)`: el ruido baja de 9 a 3 en el top-50, pero los interesantes bajan de 20 a 15 y la precisión cae 0,04–0,09. Al sacar un ruido del top entra otro. Descartada.
 - El término `s_morph` actual premia cualquier morfología extrema, compacidad de artefacto incluida. Es una debilidad conocida del diseño, pero corregirla exige otra señal de rareza, no un umbral.
 
-**`p_star` queda como campo informativo** (`star.penalty: false`): estrellas mediana 0,85, interesantes 0,14, y solo 706 de 20.000 objetos superan 0,8. Sirve para que la explicación diga "podría ser una estrella"; no altera el ranking (run `fornax-a6`, precisión idéntica a `fornax-a4`).
+**`p_star` queda como campo informativo** (`star.penalty: false`): estrellas mediana 0,85, objetos raros 0,15, negativos 0,50, y solo 715 de 20.000 objetos superan 0,8. Sirve para que la explicación diga "podría ser una estrella"; no altera el ranking (run `fornax-a7`, misma precisión que `fornax-a4` reetiquetado).
 
-Las etiquetas están en `docs/reviews/fornax-a-positivos.png` (21 positivos + 2 dudas ampliados) para revisión humana: todas las métricas dependen de ellas.
+Las etiquetas están en `docs/reviews/fornax-a-positivos.png` (positivos y dudas ampliados) para revisión humana: todas las métricas dependen de ellas. El par 120582/120583 sigue ocupando dos puestos porque la contención no los une: son dos piezas del mismo arco ninguna de las cuales contiene a la otra, y el `duplicado` es una decisión de etiqueta, no una regla geométrica.
 
 Para probar el kNN de estrellas en su dominio real hay una hoja de etiquetado del top 200–300 (150 objetos muestreados, con botones por objeto y exportación CSV): `docs/reviews/fornax-a-top300-labeling.html`. Se regenera con `uv run python scripts/make_label_sheet.py`. El CSV exportado se evalúa con `rarezas.regression` y sirve para medir un re-ranker de estrellas sin el sesgo de muestra del top-50.
 
 
 | corrección | resultado |
 |---|---|
-| fragmentación | contención `max(kron, huella)`: 4 fragmentos → 1 grupo, recall 21/21, precisión 0,40 |
+| taxonomía | categorías observables + `positivo_raro`; 19 positivos, 120078 elíptica, 120582 duplicado |
+| fragmentación | contención `max(kron, huella)`: 4 fragmentos → 1 grupo, recall 19/19, precisión 0,36 |
 | estrellas | sin separación fiable en este JPEG; penalización implementada y desactivada |
 | tope por flujo | documentado: descarta solo fuentes compactas débiles (`npix ≤ 49`) |
 | validación | otra región ≈0,4 de precisión; malla 64 confirmada |

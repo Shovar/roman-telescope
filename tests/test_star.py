@@ -24,7 +24,8 @@ def _scene(gap: float = 0.9):
             "oid": np.arange(6),
             "x": objects["x"],
             "y": objects["y"],
-            "label": ["star"] * 3 + ["interesting"] * 3,
+            "label": ["estrella"] * 3 + ["canto"] * 3,
+            "positivo_raro": [0, 0, 0, 1, 1, 1],
         }
     )
     return objects, embeddings, labels

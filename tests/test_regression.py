@@ -1,10 +1,10 @@
 import pandas as pd
 
-from rarezas.regression import evaluate_top
+from rarezas.regression import evaluate_top, is_positive, primary_label
 
 
 def _labels(rows):
-    return pd.DataFrame(rows, columns=["oid", "x", "y", "label"])
+    return pd.DataFrame(rows, columns=["oid", "x", "y", "label", "positivo_raro"])
 
 
 def test_ungrouped_precision_and_recall():
@@ -17,16 +17,16 @@ def test_ungrouped_precision_and_recall():
         }
     )
     labels = _labels(
-        [(10, 0.0, 0.0, "interesting"), (11, 10.0, 10.0, "star"), (12, 50.0, 50.0, "noise")]
+        [(10, 0.0, 0.0, "canto", 1), (11, 10.0, 10.0, "estrella", 0), (12, 50.0, 50.0, "ruido", 0)]
     )
     result = evaluate_top(objects, labels, top=2)
     assert result["precision_at_top"] == 0.5
-    assert result["interesting_in_top"] == 1
+    assert result["positives_in_top"] == 1
     assert result["recall"] == 1.0
-    assert result["composition"] == {"interesting": 1, "star": 1}
+    assert result["composition"] == {"canto": 1, "estrella": 1}
 
 
-def test_group_counts_once_and_uses_priority():
+def test_group_counts_once_and_prefers_a_positive_member():
     objects = pd.DataFrame(
         {
             "oid": [10, 11, 12],
@@ -38,13 +38,17 @@ def test_group_counts_once_and_uses_priority():
         }
     )
     labels = _labels(
-        [(10, 0.0, 0.0, "interesting"), (11, 1.0, 0.0, "fragment"), (12, 10.0, 10.0, "star")]
+        [
+            (10, 0.0, 0.0, "duplicado", 0),
+            (11, 1.0, 0.0, "canto + vecina", 1),
+            (12, 10.0, 10.0, "estrella", 0),
+        ]
     )
     result = evaluate_top(objects, labels, top=2)
     assert result["n_groups"] == 2
     assert result["precision_at_top"] == 0.5
-    # the fragment shares a group with the interesting object: one row, not two
-    assert result["composition"] == {"interesting": 1, "star": 1}
+    # the duplicate shares a group with the positive object: one row, not two
+    assert result["composition"] == {"canto": 1, "estrella": 1}
     assert result["recall"] == 1.0
 
 
@@ -52,7 +56,14 @@ def test_tolerance_and_unmatched():
     objects = pd.DataFrame(
         {"oid": [1, 2], "x": [0.0, 100.0], "y": [0.0, 0.0], "score": [0.9, 0.8]}
     )
-    labels = _labels([(1, 20.0, 0.0, "interesting")])
+    labels = _labels([(1, 20.0, 0.0, "canto", 1)])
     result = evaluate_top(objects, labels, top=2, tol=5.0)
     assert result["composition"] == {"unmatched": 2}
     assert result["recall"] == 0.0
+
+
+def test_compound_label_uses_primary_and_any_positive_token():
+    assert primary_label("difusa + anillo-posible") == "difusa"
+    assert is_positive("difusa + anillo-posible")
+    assert not is_positive("eliptica")
+    assert not is_positive("duplicado")
