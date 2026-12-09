@@ -38,7 +38,7 @@ def make_provider(
     if name == "opencode":
         try:
             from .opencode import OpenCodeProvider
-        except ImportError as exc:  # Task 18 ships the module
+        except ImportError as exc:  # Task 20 ships the module
             raise ProviderError(
                 "el proveedor opencode aún no está disponible en esta versión"
             ) from exc

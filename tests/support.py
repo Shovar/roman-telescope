@@ -11,6 +11,17 @@ from PIL import Image
 
 EMBED_DIM = 384
 
+GOOD_JSON = '{"order_by":"score","limit":5}'
+
+GOOD_TEXT = (
+    "Este objeto destaca por una puntuación de rareza alta y una asimetría "
+    "marcada frente al resto de la población. Su luz se concentra en un "
+    "núcleo compacto con un disco tenue y un contorno algo irregular. Se "
+    "parece a los objetos vecinos de la lista, aunque su silueta es más "
+    "ladeada que la de ellos. Conviene revisar el recorte original para "
+    "descartar una fusión en curso o un fragmento de una galaxia mayor."
+)
+
 VOCAB: dict = yaml.safe_load(
     (Path(__file__).parent.parent / "config" / "vocab.yaml").read_text()
 )
@@ -76,8 +87,7 @@ class FakeProvider:
         import json
 
         item = self._next()
-        text = item if isinstance(item, str) else json.dumps(item)
-        return " ".join(text.split()[:max_words])
+        return item if isinstance(item, str) else json.dumps(item)
 
 
 class ScriptedEvalProvider:
@@ -126,6 +136,25 @@ class RaisingProvider:
         from rarezas.llm.base import ProviderError
 
         raise ProviderError("no se pudo conectar con el modelo")
+
+
+def write_fake_opencode(
+    tmp_path, stdout: str = "", stderr: str = "", exit_code: int = 0
+) -> Path:
+    """Write an executable stand-in that logs argv/cwd and emits fixed output."""
+    import shlex
+
+    script = Path(tmp_path) / "fake_opencode"
+    script.write_text(
+        "#!/bin/sh\n"
+        'printf "argv=%s\\n" "$*" >> "$0.log"\n'
+        'printf "cwd=%s\\n" "$(pwd)" >> "$0.log"\n'
+        f"printf '%s' {shlex.quote(stdout)}\n"
+        f"printf '%s' {shlex.quote(stderr)} >&2\n"
+        f"exit {exit_code}\n"
+    )
+    script.chmod(0o755)
+    return script
 
 
 def nearest_objects(objs, injected):
