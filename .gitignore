@@ -6,3 +6,5 @@ results/
 tests/fixtures/generated/
 __pycache__/
 .superpowers/
+Spec buscador de rarezas en imágenes de Roman.md
+.env

@@ -1,0 +1,51 @@
+rank,oid,x,y,score,label,note
+1,33111,417.178,1006.971,0.99993,mundane,nucleo gigante liso
+2,33651,449.924,1004.337,0.99988,fragment,fragmento del nucleo
+3,33653,456.704,984.776,0.99984,fragment,fragmento del nucleo
+4,33652,462.879,1007.784,0.99983,fragment,fragmento del nucleo
+5,21507,320.357,858.402,0.99963,star,estrella con picos
+6,41256,1606.322,1780.186,0.99954,star,estrella con picos
+7,41253,1604.024,1655.816,0.99941,mundane,nucleo gigante con polvo
+8,21547,420.852,953.837,0.99930,fragment,fragmento junto al nucleo
+9,39331,378.799,1409.818,0.99839,interesting,canto + companera/estela
+10,21487,352.415,817.081,0.99570,interesting,disco de canto con bulbo
+11,47828,1434.320,1983.419,0.99286,star,estrella con halo
+12,33526,382.495,1405.693,0.99216,interesting,par de cantos proximos
+13,122603,1719.256,3909.488,0.99098,star,dos estrellas con picos
+14,48278,1928.300,2068.471,0.99047,interesting,irregular azul difusa
+15,117797,522.962,3854.847,0.98988,interesting,compacta azul con anillo
+16,47823,1412.206,1923.252,0.98922,noise,mancha 32 px
+17,82990,3007.043,3027.245,0.98846,interesting,irregular azul difusa
+18,60668,1966.355,2590.322,0.98626,noise,mancha 24 px
+19,135367,3983.385,3774.225,0.98425,interesting,canto con lane de polvo
+20,120577,1119.961,3909.090,0.98327,interesting,grupo con puente
+21,120078,1286.336,3792.775,0.98306,interesting,eliptica con halo deformado
+22,132943,3203.889,3781.166,0.98259,interesting,par en interaccion
+23,28577,3028.186,660.892,0.98080,interesting,canto con warp/cola
+24,120583,1156.517,3991.227,0.97771,interesting,arco/anillo
+25,136373,3875.086,3988.851,0.97760,star,estrella con picos
+26,36341,2997.669,1292.644,0.97706,star,estrella con picos
+27,122786,1348.747,3982.499,0.97610,noise,grumo tenue
+28,41302,2103.648,1452.411,0.97573,star,estrella con picos
+29,113684,51.615,3513.764,0.97514,interesting,canto + companera
+30,41159,1283.632,1629.386,0.97454,noise,mancha tenue
+31,122604,1710.999,3916.926,0.97370,star,dos estrellas
+32,35097,2063.340,1092.543,0.97365,star,estrella con picos
+33,18311,3745.340,14.031,0.97341,interesting,canto en el borde
+34,120582,1162.017,3979.231,0.97322,interesting,arco/anillo (dup 120583)
+35,33737,561.044,1157.686,0.97275,noise,mancha tenue
+36,48729,2444.366,1920.639,0.97268,noise,ruido
+37,124659,2143.509,3734.557,0.97250,interesting,disco de canto grande
+38,78826,1878.897,3113.273,0.97223,interesting,difusa con anillo exterior
+39,113683,9.516,3532.764,0.97164,star,estrella en esquina
+40,57812,1306.841,2418.812,0.97161,interesting,canto tenue
+41,56087,20.243,2677.726,0.97091,star,estrella con picos
+42,129997,3188.237,3748.348,0.97009,interesting,espiral barrada
+43,57987,1183.593,2497.534,0.96995,noise,mancha tenue
+44,21390,244.758,720.737,0.96963,noise,mancha tenue
+45,41909,2347.643,1847.566,0.96920,noise,mancha azul dudosa
+46,118165,653.417,3986.503,0.96834,noise,ruido
+47,117677,580.868,3807.225,0.96793,interesting,par canto + companera
+48,39300,396.994,1401.909,0.96673,interesting,canto + companera
+49,135935,3982.489,3888.854,0.96620,star,estrella + galaxia
+50,23756,1341.647,742.651,0.96548,noise,ruido/estrella tenue

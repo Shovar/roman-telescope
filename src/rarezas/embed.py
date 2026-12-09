@@ -90,7 +90,7 @@ def embed_all(
 
     vectors: list[np.ndarray | None] = [None] * len(objects)
     pending: list[int] = []
-    pending_images: list[Image.Image] = []
+    pending_paths: list[Path] = []
     for i, oid in enumerate(objects["oid"].tolist()):
         png = run.cutouts / f"{int(oid)}.png"
         if not png.exists():
@@ -101,25 +101,27 @@ def embed_all(
             vectors[i] = cached
         else:
             pending.append(i)
-            pending_images.append(Image.open(png))
+            pending_paths.append(png)
 
     batch = int(cfg["embed"].get("batch", 128))
     try:
         for start in range(0, len(pending), batch):
-            chunk_images = pending_images[start:start + batch]
+            chunk_paths = pending_paths[start:start + batch]
             chunk_idx = pending[start:start + batch]
-            encoded = embedder.encode_batch(chunk_images)
+            chunk_images = [Image.open(p) for p in chunk_paths]
+            try:
+                encoded = embedder.encode_batch(chunk_images)
+            finally:
+                for im in chunk_images:
+                    im.close()
             for j, idx in enumerate(chunk_idx):
                 vec = np.asarray(encoded[j], dtype=np.float32)
                 norm = float(np.linalg.norm(vec))
                 if norm > 0:
                     vec = vec / norm
                 vectors[idx] = vec
-                png = run.cutouts / f"{int(objects['oid'].iloc[idx])}.png"
-                cache.put(_key(png, model_name), vec)
+                cache.put(_key(chunk_paths[j], model_name), vec)
     finally:
-        for im in pending_images:
-            im.close()
         cache.close()
         if owns:
             embedder.close()

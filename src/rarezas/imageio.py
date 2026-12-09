@@ -7,6 +7,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+# Roman full-frame JPEGs are ~12k x 8k (95 MP); keep a ceiling above that.
+Image.MAX_IMAGE_PIXELS = 150_000_000
+
 _WIDTH16_MODES = {"I;16", "I;16B", "I;16L", "I;16N"}
 
 

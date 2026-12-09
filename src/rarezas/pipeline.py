@@ -11,7 +11,7 @@ from time import perf_counter
 
 import numpy as np
 
-from .config import RunPaths, new_run
+from .config import RunPaths, load_run, new_run
 from .cutout import cutout_all
 from .detect import detect_all
 from .embed import embed_all
@@ -80,7 +80,22 @@ def run_pipeline(
     crop: tuple[int, int, int, int] | None = None,
     runs_dir: Path | None = None,
 ) -> RunPaths:
-    run = new_run(image, cfg, run_id=run_id, runs_dir=runs_dir)
+    base = Path(runs_dir) if runs_dir is not None else Path(cfg["paths"]["runs"])
+    existing = base / run_id / "config.yaml" if run_id else None
+    if existing is not None and existing.exists():
+        run = load_run(existing.parent)
+        import yaml
+
+        saved = yaml.safe_load(run.config.read_text()) or {}
+        saved_crop = saved.get("image", {}).get("crop")
+        if crop is not None and saved_crop is not None and list(crop) != list(saved_crop):
+            raise PipelineError(
+                f"la ejecución {run_id} ya existe con otro recorte {saved_crop}"
+            )
+        if crop is None and saved_crop is not None:
+            crop = tuple(saved_crop)
+    else:
+        run = new_run(image, cfg, run_id=run_id, runs_dir=runs_dir)
     if steps is None:
         selected = list(STEPS)
     else:
