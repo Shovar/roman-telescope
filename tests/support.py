@@ -34,6 +34,63 @@ class FakeEmbedder:
         pass
 
 
+class FakeProvider:
+    """Scripted LLMProvider: hands back responses in order and counts calls."""
+
+    name = "fake"
+    model = "fake-model"
+
+    def __init__(self, responses: list[str | dict], delay_s: float = 0.0):
+        self.responses = list(responses)
+        self.delay_s = delay_s
+        self.calls = 0
+
+    def _next(self) -> str | dict:
+        import time
+
+        from rarezas.llm.base import ProviderError
+
+        if self.calls >= len(self.responses):
+            raise ProviderError("FakeProvider: no quedan respuestas")
+        item = self.responses[self.calls]
+        self.calls += 1
+        if self.delay_s:
+            time.sleep(self.delay_s)
+        return item
+
+    def generate_structured(self, system: str, user: str, schema: dict) -> dict:
+        from rarezas.llm.base import extract_json
+
+        item = self._next()
+        if isinstance(item, str):
+            return extract_json(item)
+        return dict(item)
+
+    def generate_text(self, system: str, user: str, max_words: int) -> str:
+        import json
+
+        item = self._next()
+        text = item if isinstance(item, str) else json.dumps(item)
+        return " ".join(text.split()[:max_words])
+
+
+class RaisingProvider:
+    """Provider that always fails, like a stopped Ollama server."""
+
+    name = "raising"
+    model = "raising-model"
+
+    def generate_structured(self, system: str, user: str, schema: dict) -> dict:
+        from rarezas.llm.base import ProviderError
+
+        raise ProviderError("no se pudo conectar con el modelo")
+
+    def generate_text(self, system: str, user: str, max_words: int) -> str:
+        from rarezas.llm.base import ProviderError
+
+        raise ProviderError("no se pudo conectar con el modelo")
+
+
 def nearest_objects(objs, injected):
     """Detected row nearest to each injected object (one per injected)."""
     out = []
