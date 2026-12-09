@@ -201,7 +201,9 @@ def run_pipeline(
                     k=int(cfg["star"]["k"]),
                     tau=float(cfg["star"]["tau"]),
                 )
-                scored = apply_star_penalty(scored, p_star)
+                scored = apply_star_penalty(
+                    scored, p_star, penalty=bool(cfg["star"]["penalty"])
+                )
                 stars = float(np.mean(p_star))
             scored = add_group_scores(scored)
             write_objects(scored, run)

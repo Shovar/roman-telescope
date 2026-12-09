@@ -47,6 +47,14 @@ def test_reference_objects_do_not_vote_for_themselves():
     assert p[0] < 0.5
 
 
+def test_penalty_can_be_attached_without_touching_the_score():
+    objects, embeddings, labels = _scene()
+    p = star_probability(objects, embeddings, labels)
+    out = apply_star_penalty(objects, p, penalty=False)
+    assert np.allclose(out["score"], objects["score"])
+    assert (out.loc[:2, "p_star"] > 0.9).all()
+
+
 def test_penalty_is_soft_and_never_zeroes_a_score():
     objects, embeddings, labels = _scene()
     p = star_probability(objects, embeddings, labels)

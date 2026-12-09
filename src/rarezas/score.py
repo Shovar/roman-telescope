@@ -49,7 +49,7 @@ def _iso_scores(x: np.ndarray, cfg: dict) -> np.ndarray:
     reduced = PCA(n_components=components, random_state=42).fit_transform(x)
     forest = IsolationForest(
         n_estimators=int(cfg["score"]["iforest_estimators"]),
-        random_state=42,
+        random_state=int(cfg["score"]["iforest_seed"]),
         n_jobs=1,
     )
     forest.fit(reduced)

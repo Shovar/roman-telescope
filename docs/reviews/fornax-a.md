@@ -117,7 +117,20 @@ Medición sobre el recorte: 136.377 detecciones → 105.515 tras deduplicar → 
 - **Otra región** (`8000,2000,4000,4000`, run `fornax-b1`): top-20 con ~8 objetos interesantes (discos de canto, galaxias de cara, una raya roja), 3 estrellas y el resto ruido. Precisión ≈0,4, la misma que en Fornax A. El ranking generaliza; los tipos de acierto son los mismos.
 - **Malla de fondo** (comprobación del tope): con `background_box` 64/128/256 la cobertura de las 50 etiquetas es 50/50, 41/50 y 42/50. Una malla mayor **absorbe** estructura débil extendida; 64 es la mejor opción y confirma que el tope por flujo no oculta objetos extendidos en este recorte.
 
-### Resumen de la pasada
+### 5. Ruido de base y penalizaciones de ranking
+
+Antes de comparar cambios futuros hay que saber cuánto se mueve la métrica sola. Con 10 semillas de IForest (`score.iforest_seed`), precisión@50 entre **0,34 y 0,40** (σ=0,018, rango 0,06) e interesantes entre 17 y 20. **Ninguna diferencia menor de ~0,06 es interpretable**; 0,42→0,40 cae dentro de ese ruido.
+
+Con eso medido se probaron dos penalizaciones blandas sobre el ranking (sin tocar detección ni tope):
+
+- **S/N de pico** (pico menos cielo local, entre σ de MAD): no separa. En Fornax A, ruido 12,9 mediana frente a interesantes 13,7, rangos solapados por completo; en la región externa, 53,6 frente a 48,4. Descartada.
+- **Compacidad + tamaño** (`C` alto y `npix` bajo): separa en mediana (ruido C≈3,7 frente a interesantes 2,5–3,0) pero con solape. Barrido `score × (1 − p)`: el ruido baja de 9 a 3 en el top-50, pero los interesantes bajan de 20 a 15 y la precisión cae 0,04–0,09. Al sacar un ruido del top entra otro. Descartada.
+- El término `s_morph` actual premia cualquier morfología extrema, compacidad de artefacto incluida. Es una debilidad conocida del diseño, pero corregirla exige otra señal de rareza, no un umbral.
+
+**`p_star` queda como campo informativo** (`star.penalty: false`): estrellas mediana 0,85, interesantes 0,14, y solo 706 de 20.000 objetos superan 0,8. Sirve para que la explicación diga "podría ser una estrella"; no altera el ranking (run `fornax-a6`, precisión idéntica a `fornax-a4`).
+
+Las etiquetas están en `docs/reviews/fornax-a-positivos.png` (21 positivos + 2 dudas ampliados) para revisión humana: todas las métricas dependen de ellas.
+
 
 | corrección | resultado |
 |---|---|

@@ -27,6 +27,10 @@ star:
   reference: null
   k: 3
   tau: 0.05
+  # Informative only: p_star is written to the object table so the explanation
+  # LLM can mention "podría ser una estrella".  Applying it to the score was
+  # measured to lose more interesting objects than stars.
+  penalty: false
 cutout:
   min_side: 64
   kron_scale: 3.0
@@ -40,6 +44,7 @@ score:
   pca_dims: 32
   lof_k: 20
   iforest_estimators: 200
+  iforest_seed: 42
   weights:
     lof: 0.4
     iso: 0.4

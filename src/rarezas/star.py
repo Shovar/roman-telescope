@@ -96,12 +96,16 @@ def load_reference(path: Path) -> pd.DataFrame:
     return labels
 
 
-def apply_star_penalty(objects: pd.DataFrame, p_star: np.ndarray) -> pd.DataFrame:
+def apply_star_penalty(
+    objects: pd.DataFrame, p_star: np.ndarray, penalty: bool = True
+) -> pd.DataFrame:
+    """Attach ``p_star`` and, optionally, apply the soft score penalty."""
     out = objects.copy()
     # Cap the penalty: the rule is soft, so a confident star keeps a small
     # non-zero score and can still surface if nothing else competes.
     out["p_star"] = np.minimum(np.asarray(p_star, dtype=np.float32), 0.95)
-    out["score"] = (out["score"].to_numpy(dtype=float) * (1.0 - out["p_star"])).astype(
-        np.float32
-    )
+    if penalty:
+        out["score"] = (
+            out["score"].to_numpy(dtype=float) * (1.0 - out["p_star"])
+        ).astype(np.float32)
     return out
