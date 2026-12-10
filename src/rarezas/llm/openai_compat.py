@@ -36,7 +36,7 @@ class OpenAICompatProvider:
         key = os.environ.get(self.api_key_env)
         if not key:
             raise ProviderError(
-                f"falta la variable de entorno {self.api_key_env} con la clave de API"
+                f"the environment variable {self.api_key_env} with the API key is missing"
             )
         return {"Authorization": f"Bearer {key}"}
 
@@ -56,19 +56,19 @@ class OpenAICompatProvider:
                     headers=self._headers(),
                 )
         except httpx.HTTPError as exc:
-            raise ProviderError("no se pudo conectar con el modelo") from exc
+            raise ProviderError("could not connect to the model") from exc
         if response.status_code == 400:
             raise _FormatRejected(response.text[:200])
         if response.status_code >= 400:
             raise ProviderError(
-                f"el modelo respondió con HTTP {response.status_code}: "
+                f"the model responded with HTTP {response.status_code}: "
                 f"{response.text[:200]}"
             )
         try:
             return response.json()["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise ProviderError(
-                "la respuesta del modelo no tiene el formato esperado"
+                "the model response does not have the expected format"
             ) from exc
 
     def generate_structured(self, system: str, user: str, schema: dict) -> dict:
@@ -104,7 +104,7 @@ class OpenAICompatProvider:
                 continue
             return extract_json(content)
         raise ProviderError(
-            f"el servidor rechazó todas las formas de pedir JSON: {last_error}"
+            f"the server rejected every way of requesting JSON: {last_error}"
         )
 
     def generate_text(self, system: str, user: str, max_words: int) -> str:
@@ -118,5 +118,5 @@ class OpenAICompatProvider:
         )
         words = content.split()
         if not words:
-            raise ProviderError("el modelo devolvió una respuesta vacía")
+            raise ProviderError("the model returned an empty response")
         return " ".join(words[:max_words])

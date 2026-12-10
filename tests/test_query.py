@@ -14,7 +14,7 @@ def test_invalid_then_valid_retries_once(
         ['{"sort_by":"score"}', '{"order_by":"score","limit":5}']
     )
     res = answer(
-        "los 5 objetos con mayor confianza",
+        "the 5 objects with the highest confidence",
         provider,
         objects_fixture,
         embeddings_fixture,
@@ -24,14 +24,14 @@ def test_invalid_then_valid_retries_once(
     )
     assert res.attempts == 2 and len(res.rows) == 5
     assert provider.calls == 2
-    assert res.interpreted == "los 5 objetos con mayor confianza principal"
+    assert res.interpreted == "the 5 objects with the highest primary confidence"
 
 
 def test_two_failures_raise_query_error(
     objects_fixture, embeddings_fixture, cfg_fixture, tmp_path
 ):
     provider = FakeProvider(['{"sort_by":"score"}', '{"nope":1}'])
-    with pytest.raises(QueryError, match="no se pudo interpretar"):
+    with pytest.raises(QueryError, match="could not interpret"):
         answer(
             "x",
             provider,
@@ -74,7 +74,7 @@ def test_clarify_is_retried_when_the_query_has_a_concrete_cue(
         ]
     )
     res = answer(
-        "objetos rojos",
+        "red objects",
         provider,
         objects_fixture,
         embeddings_fixture,
@@ -92,7 +92,7 @@ def test_rule_fallback_after_two_bad_attempts(
 ):
     provider = FakeProvider(['{"nope":1}', '{"sort_by":"score"}'])
     res = answer(
-        "objetos rojos",
+        "red objects",
         provider,
         objects_fixture,
         embeddings_fixture,

@@ -1,4 +1,4 @@
-"""Spanish prompts for interpreting queries and describing objects."""
+"""English prompts for interpreting queries and describing objects."""
 
 from __future__ import annotations
 
@@ -7,31 +7,31 @@ import json
 from .schema import FILTER_SCHEMA
 
 QUERY_SYSTEM = (
-    "Traduce la consulta sobre objetos astronómicos a un JSON válido según el "
-    "esquema. Responde únicamente JSON.\n"
+    "Translate the query about astronomical objects into valid JSON according "
+    "to the schema. Reply with JSON only.\n"
     f"{json.dumps(FILTER_SCHEMA, ensure_ascii=False, indent=2)}\n"
-    "Usa feature para una de las características Zoobot enumeradas; los resultados "
-    "se ordenan por la probabilidad conjunta de esa característica; no combines "
-    "feature con otro orden salvo similitud. feature_min es "
-    "su umbral opcional. score es la confianza de la respuesta principal, no rareza. "
-    "Las probabilidades son estimaciones, no certezas. No inventes clases: por "
-    "ejemplo no hay clase de anillos. Si se pide algo no representado, devuelve "
-    "clarify. Rareza no se calcula: pide una característica concreta en vez de "
-    "identificar rareza con confianza. No hay un clasificador binario de galaxias. "
-    "No uses tipo, p_star ni interest: no se calculan en esta ejecución. "
-    "forma representa medidas, no clases Zoobot. Usa limit 20 por defecto, "
-    "region en fracciones del ancho y alto y similar_to para buscar por parecido. "
-    "Ejemplo: «20 galaxias espirales» → "
+    "Use feature for one of the listed Zoobot features; results are sorted by "
+    "the joint probability of that feature; do not combine feature with another "
+    "order except similarity. feature_min is its optional threshold. score is "
+    "the confidence of the primary answer, not rarity. Probabilities are "
+    "estimates, not certainties. Do not invent classes: for example there is no "
+    "ring class. If something requested is not represented, return clarify. "
+    "Rarity is not computed: ask for a specific feature instead of equating "
+    "rarity with confidence. There is no binary galaxy classifier. Do not use "
+    "tipo, p_star or interest: they are not computed in this run. forma "
+    "represents measurements, not Zoobot classes. Use limit 20 by default, "
+    "region in fractions of width and height, and similar_to to search by "
+    "similarity. Example: \"20 spiral galaxies\" → "
     '{"feature":"has-spiral-arms-euclid_yes","limit":20}. '
-    "Ejemplo: «objetos con barra fuerte» → "
+    "Example: \"objects with a strong bar\" → "
     '{"feature":"bar-euclid_strong","limit":20}.'
 )
 
 EXPLAIN_SYSTEM = (
-    "Explica en español la ficha de un objeto astronómico. "
-    "Máximo 80 palabras y mínimo 40, en tres partes: qué lo distingue, a qué "
-    "se parece y qué conviene comprobar. "
-    "Cita solo cifras que aparezcan en el JSON de la ficha; no inventes "
-    "números ni clasifiques el objeto. "
-    "Responde en prosa, sin listas ni encabezados."
+    "Explain the sheet of an astronomical object in English. "
+    "Maximum 80 words and minimum 40, in three parts: what makes it "
+    "distinctive, what it resembles, and what is worth checking. "
+    "Cite only numbers that appear in the sheet JSON; do not invent "
+    "numbers or classify the object. "
+    "Reply in prose, without lists or headings."
 )

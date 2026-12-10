@@ -72,4 +72,4 @@ def extract_json(text: str) -> dict:
                     if isinstance(parsed, dict):
                         return parsed
                     break
-    raise ProviderError("la respuesta del modelo no contiene un objeto JSON válido")
+    raise ProviderError("the model response does not contain a valid JSON object")

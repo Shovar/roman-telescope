@@ -40,7 +40,7 @@ def test_openai_compat_falls_back_to_json_object(httpx_mock):
 
 def test_openai_compat_connection_error_is_provider_error(httpx_mock):
     httpx_mock.add_exception(httpx.ConnectError("down"))
-    with pytest.raises(ProviderError, match="no se pudo conectar"):
+    with pytest.raises(ProviderError, match="could not connect"):
         OpenAICompatProvider("http://x/v1", "m", 1).generate_text("s", "u", 80)
 
 

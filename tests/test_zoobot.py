@@ -126,10 +126,10 @@ def test_classification_join_checks_ids_instead_of_position():
     predictions = pd.DataFrame({"oid": [3, 17], "shape_disk": [0.2, 0.9]})
     joined = join_classification(objects, predictions)
     assert joined["shape_disk"].tolist() == [0.9, 0.2]
-    with pytest.raises(ValueError, match="alinead"):
+    with pytest.raises(ValueError, match="aligned"):
         join_classification(objects, predictions.iloc[:1])
     predictions["score"] = [0.8, 0.1]
-    with pytest.raises(ValueError, match="alinead"):
+    with pytest.raises(ValueError, match="aligned"):
         join_classification(objects, predictions)
 
 
@@ -153,7 +153,7 @@ def test_query_rejects_order_conflicting_with_feature():
     from rarezas.llm.base import FilterError
     from rarezas.llm.schema import parse_filter
 
-    with pytest.raises(FilterError, match="orden"):
+    with pytest.raises(FilterError, match="probabilit"):
         parse_filter({"feature": "has-spiral-arms-euclid_yes", "order_by": "flux"}, {})
 
 
@@ -173,14 +173,14 @@ def test_app_reads_predictions_and_rejects_runs_without_them(tmp_path, synthetic
     assert app.load_objects(run).iloc[0]["smooth-or-featured-euclid_smooth"] == 0.8
 
 
-def test_spanish_spiral_query_describes_the_selected_feature():
+def test_spiral_query_describes_the_selected_feature():
     from rarezas.llm.rules import rule_filter
     from rarezas.llm.schema import describe
 
-    filt = rule_filter("las 20 galaxias espirales", {})
+    filt = rule_filter("20 spiral galaxies", {})
     assert filt["feature"] == "has-spiral-arms-euclid_yes"
-    assert "Brazos espirales" in describe(filt)
-    assert "rara" not in describe(filt)
+    assert "Spiral arms" in describe(filt)
+    assert "rare" not in describe(filt).lower()
 
 
 def test_reprocessing_removes_stale_classification_before_mutating_a_run(
@@ -209,7 +209,7 @@ def test_embeddings_are_aligned_by_object_id(tmp_path):
     np.save(run.embeddings, np.array([[3, 0], [17, 0]]))
     vectors = load_embeddings(run, pd.DataFrame({"oid": [17, 3]}))
     assert vectors[:, 0].tolist() == [17, 3]
-    with pytest.raises(ValueError, match="alinead"):
+    with pytest.raises(ValueError, match="aligned"):
         load_embeddings(run, pd.DataFrame({"oid": [17]}))
 
 
@@ -220,8 +220,8 @@ def test_explanation_payload_describes_classification_not_anomalies(objects_fixt
     objects["morphology"] = "smooth-or-featured-euclid_featured-or-disk"
     objects["has-spiral-arms-euclid_yes"] = 0.6
     payload = build_payload(objects.iloc[0], objects)
-    assert payload["clasificacion"] == "Aspecto: estructurado o disco"
-    assert payload["caracteristicas"]["Brazos espirales: sí"] == pytest.approx(0.6)
+    assert payload["clasificacion"] == "Appearance: featured or disk"
+    assert payload["caracteristicas"]["Spiral arms: yes"] == pytest.approx(0.6)
     assert not {"s_lof", "s_iso", "s_morph"} & payload.keys()
 
 
@@ -232,10 +232,10 @@ def test_rare_query_is_not_misrepresented_as_classification_confidence(
     from support import FakeProvider, VOCAB
 
     result = answer(
-        "las 10 más raras", FakeProvider(['{"order_by":"score","limit":10}']),
+        "the 10 rarest objects", FakeProvider(['{"order_by":"score","limit":10}']),
         objects_fixture, embeddings_fixture, VOCAB, cfg_fixture, tmp_path,
     )
-    assert result.clarify and "rareza" in result.clarify.lower()
+    assert result.clarify and "rarity" in result.clarify.lower()
     assert result.rows.empty
 
 
@@ -252,7 +252,7 @@ def test_negated_spiral_query_rejects_an_inverted_model_response(
         {"feature": "has-spiral-arms-euclid_yes"},
         {"feature": "has-spiral-arms-euclid_no"},
     ])
-    result = answer("galaxias sin brazos espirales", provider, objects,
+    result = answer("galaxies without spiral arms", provider, objects,
                     embeddings_fixture, VOCAB, cfg_fixture, tmp_path)
     assert result.filt["feature"] == "has-spiral-arms-euclid_no"
     assert result.attempts == 2
@@ -265,7 +265,7 @@ def test_conflicting_order_requests_clarification(
     from support import FakeProvider, VOCAB
 
     provider = FakeProvider([{"feature": "has-spiral-arms-euclid_yes"}])
-    result = answer("galaxias espirales más brillantes", provider, objects_fixture,
+    result = answer("spiral galaxies brightest", provider, objects_fixture,
                     embeddings_fixture, VOCAB, cfg_fixture, tmp_path)
     assert result.clarify
     assert provider.calls == 0

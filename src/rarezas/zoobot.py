@@ -18,19 +18,19 @@ MODEL_FILE = "FinetuneableZoobotTree.ckpt"
 MODEL_SHA256 = "896356c2fff992e6939c6a31eb28d7a006b212d79c0d855c3d974b937697227b"
 
 _FEATURE_GROUPS = {
-    "smooth-or-featured": ("Aspecto", {"smooth": "liso", "featured-or-disk": "estructurado o disco", "problem": "problema"}),
-    "disk-edge-on": ("Disco de canto", {"yes": "sí", "no": "no"}),
-    "has-spiral-arms": ("Brazos espirales", {"yes": "sí", "no": "no"}),
-    "bar": ("Barra", {"strong": "fuerte", "weak": "débil", "no": "no"}),
-    "bulge-size": ("Tamaño del bulbo", {"dominant": "dominante", "large": "grande", "moderate": "moderado", "small": "pequeño", "none": "ninguno"}),
-    "how-rounded": ("Redondez", {"round": "redondo", "in-between": "intermedio", "cigar-shaped": "alargado"}),
-    "edge-on-bulge": ("Bulbo de canto", {"boxy": "cuadrado", "none": "ninguno", "rounded": "redondeado"}),
-    "spiral-winding": ("Apertura espiral", {"tight": "cerrada", "medium": "media", "loose": "abierta"}),
-    "spiral-arm-count": ("Número de brazos", {"1": "1", "2": "2", "3": "3", "4": "4", "more-than-4": "más de 4", "cant-tell": "indeterminado"}),
-    "merging": ("Interacción", {"none": "ninguna", "minor-disturbance": "leve", "major-disturbance": "fuerte", "merger": "fusión"}),
-    "clumps": ("Grumos", {"yes": "sí", "no": "no"}),
-    "problem": ("Problema", {"star": "estrella", "artifact": "artefacto", "zoom": "recorte inadecuado"}),
-    "artifact": ("Artefacto", {"satellite": "satélite", "scattered": "luz dispersa", "diffraction": "difracción", "ray": "rayo", "saturation": "saturación", "other": "otro", "ghost": "reflejo"}),
+    "smooth-or-featured": ("Appearance", {"smooth": "smooth", "featured-or-disk": "featured or disk", "problem": "problem"}),
+    "disk-edge-on": ("Edge-on disk", {"yes": "yes", "no": "no"}),
+    "has-spiral-arms": ("Spiral arms", {"yes": "yes", "no": "no"}),
+    "bar": ("Bar", {"strong": "strong", "weak": "weak", "no": "no"}),
+    "bulge-size": ("Bulge size", {"dominant": "dominant", "large": "large", "moderate": "moderate", "small": "small", "none": "none"}),
+    "how-rounded": ("Roundness", {"round": "round", "in-between": "in-between", "cigar-shaped": "elongated"}),
+    "edge-on-bulge": ("Edge-on bulge", {"boxy": "boxy", "none": "none", "rounded": "rounded"}),
+    "spiral-winding": ("Spiral winding", {"tight": "tight", "medium": "medium", "loose": "loose"}),
+    "spiral-arm-count": ("Number of arms", {"1": "1", "2": "2", "3": "3", "4": "4", "more-than-4": "more than 4", "cant-tell": "cannot tell"}),
+    "merging": ("Interaction", {"none": "none", "minor-disturbance": "minor", "major-disturbance": "major", "merger": "merger"}),
+    "clumps": ("Clumps", {"yes": "yes", "no": "no"}),
+    "problem": ("Problem", {"star": "star", "artifact": "artifact", "zoom": "poor crop"}),
+    "artifact": ("Artifact", {"satellite": "satellite", "scattered": "scattered light", "diffraction": "diffraction", "ray": "ray", "saturation": "saturation", "other": "other", "ghost": "ghost"}),
 }
 FEATURES = {
     f"{question}-euclid_{answer}": f"{title}: {description}"
@@ -53,7 +53,7 @@ def probabilities(
         or not np.isfinite(values).all()
         or (values <= 0).any()
     ):
-        raise ValueError("concentraciones Zoobot inválidas")
+        raise ValueError("invalid Zoobot concentrations")
     conditional = {}
     offset = 0
     for question, answers in questions.items():
@@ -93,12 +93,12 @@ class Zoobot:
 
         path = Path(hf_hub_download(MODEL_REPOSITORY, MODEL_FILE, revision=MODEL_REVISION))
         if sha256_file(path) != MODEL_SHA256:
-            raise ValueError(f"el checkpoint Zoobot tiene un hash incorrecto: {path}")
+            raise ValueError(f"the Zoobot checkpoint has an incorrect hash: {path}")
         with torch.serialization.safe_globals([Schema, Question, Answer]):
             checkpoint = torch.load(path, map_location="cpu", weights_only=True)
         schema = checkpoint["hyper_parameters"]["schema"]
         if set(schema.label_cols) != set(FEATURES):
-            raise ValueError("el esquema del checkpoint Zoobot no coincide con las características esperadas")
+            raise ValueError("the Zoobot checkpoint schema does not match the expected features")
         encoder = timm.create_model("convnext_nano", pretrained=False, num_classes=0)
         model = FinetuneableZoobotTree(schema=schema, encoder=encoder)
         model.load_state_dict(checkpoint["state_dict"], strict=True)
@@ -124,12 +124,12 @@ class Zoobot:
 def classify_all(run, cfg: dict, model: Zoobot | None = None) -> pd.DataFrame:
     objects = read_objects(run)
     if objects.empty:
-        raise ValueError("no hay objetos que clasificar")
+        raise ValueError("no objects to classify")
     if model is None:
         model = Zoobot(cfg["classify"].get("device", "auto"))
     batch = int(cfg["classify"]["batch"])
     if batch < 1:
-        raise ValueError("classify.batch debe ser positivo")
+        raise ValueError("classify.batch must be positive")
     concentrations, embeddings = [], []
     for start in range(0, len(objects), batch):
         paths = [run.cutouts / f"{int(oid)}.png" for oid in objects["oid"].iloc[start:start + batch]]
@@ -137,7 +137,7 @@ def classify_all(run, cfg: dict, model: Zoobot | None = None) -> pd.DataFrame:
             images = [stack.enter_context(Image.open(path)) for path in paths]
             values, vectors = model.predict_batch(images)
         if len(values) != len(paths) or len(vectors) != len(paths):
-            raise ValueError("Zoobot devolvió un número incorrecto de predicciones")
+            raise ValueError("Zoobot returned an incorrect number of predictions")
         concentrations.append(values)
         embeddings.append(vectors)
     result = probabilities(np.concatenate(concentrations), model.questions, model.dependencies)
@@ -153,7 +153,7 @@ def join_classification(objects: pd.DataFrame, predictions: pd.DataFrame) -> pd.
         or predictions["oid"].duplicated().any()
         or set(objects["oid"]) != set(predictions["oid"])
     ):
-        raise ValueError("las clasificaciones no están alineadas con los objetos")
+        raise ValueError("the classifications are not aligned with the objects")
     joined = objects.merge(
         predictions,
         on="oid", how="left", sort=False, validate="one_to_one",
@@ -161,7 +161,7 @@ def join_classification(objects: pd.DataFrame, predictions: pd.DataFrame) -> pd.
     )
     if "score_zoobot" in joined:
         if not np.allclose(joined["score"], joined["score_zoobot"], rtol=1e-6, atol=1e-7):
-            raise ValueError("las clasificaciones no están alineadas con los objetos")
+            raise ValueError("the classifications are not aligned with the objects")
         joined = joined.drop(columns=["score_zoobot"])
     return joined
 
@@ -170,7 +170,7 @@ def read_classified_objects(run) -> pd.DataFrame:
     path = run.root / "morphology.parquet"
     if not path.exists():
         raise SchemaError(
-            "Esta ejecución no tiene clasificación Zoobot; procesa la imagen en una ejecución nueva."
+            "This run has no Zoobot classification; process the image in a new run."
         )
     try:
         return join_classification(read_objects(run), read_parquet(path))
@@ -189,8 +189,8 @@ def load_embeddings(run, objects: pd.DataFrame) -> np.ndarray:
         or vectors.ndim != 2
         or len(vectors) != len(ids)
     ):
-        raise ValueError("los embeddings no están alineados con los objetos")
+        raise ValueError("the embeddings are not aligned with the objects")
     order = ids.get_indexer(objects["oid"])
     if (order < 0).any():
-        raise ValueError("los embeddings no están alineados con los objetos")
+        raise ValueError("the embeddings are not aligned with the objects")
     return vectors[order]

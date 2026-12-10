@@ -44,7 +44,7 @@ def test_unsupported_numbers_detects_invention(row_fixture, objects_fixture):
 
 def test_hallucinated_number_retries_then_fails(synthetic_run, tmp_path):
     provider = FakeProvider(["Tiene 3 núcleos y 0,97 de rareza."] * 2)
-    with pytest.raises(ExplainError, match="no se pudo generar"):
+    with pytest.raises(ExplainError, match="could not generate"):
         explain(0, synthetic_run, provider, load_config(), tmp_path)
     assert provider.calls == 2
 

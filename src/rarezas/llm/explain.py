@@ -21,7 +21,7 @@ from .registry import record_call
 MAX_WORDS = 80
 MIN_WORDS = 40
 MORPH_FIELDS = ("C", "A", "S", "ellipticity")
-FLAG_WORDS = {1: "borde", 2: "saturado", 4: "solape"}
+FLAG_WORDS = {1: "edge", 2: "saturated", 4: "overlap"}
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
 
 
@@ -70,11 +70,11 @@ def build_payload(row: pd.Series, objects: pd.DataFrame) -> dict:
 
     color_index = float(row.get("color_index", 0.0) or 0.0)
     if color_index > 0.05:
-        color = "rojo"
+        color = "red"
     elif color_index < -0.05:
-        color = "azul"
+        color = "blue"
     else:
-        color = "neutro"
+        color = "neutral"
 
     return {
         "oid": int(row["oid"]),
@@ -158,12 +158,12 @@ def _read_cache(path: Path) -> pd.DataFrame:
 def _validation_error(text: str, payload: dict) -> str | None:
     words = text.split()
     if len(words) > MAX_WORDS:
-        return f"la explicación tiene {len(words)} palabras; el máximo es {MAX_WORDS}"
+        return f"the explanation has {len(words)} words; the maximum is {MAX_WORDS}"
     if len(words) < MIN_WORDS:
-        return f"la explicación tiene {len(words)} palabras; el mínimo es {MIN_WORDS}"
+        return f"the explanation has {len(words)} words; the minimum is {MIN_WORDS}"
     bad = unsupported_numbers(text, payload)
     if bad:
-        return f"cifras que no están en la ficha: {', '.join(bad)}"
+        return f"numbers that are not in the sheet: {', '.join(bad)}"
     return None
 
 
@@ -174,7 +174,7 @@ def explain(
     objects = read_classified_objects(run)
     selected = objects[objects["oid"] == int(oid)]
     if selected.empty:
-        raise ExplainError(f"no existe el objeto {oid}")
+        raise ExplainError(f"object {oid} does not exist")
     row = selected.iloc[0]
     payload = build_payload(row, objects)
     input_hash = _input_hash(payload, provider)
@@ -253,11 +253,11 @@ def explain(
             error=reason,
         )
         user = (
-            f"{body}\n\nTu respuesta falló la validación: {reason}. "
-            "Corrige y responde de nuevo."
+            f"{body}\n\nYour response failed validation: {reason}. "
+            "Fix it and respond again."
         )
 
-    raise ExplainError(f"no se pudo generar una explicación válida: {reason}")
+    raise ExplainError(f"could not generate a valid explanation: {reason}")
 
 
 def _table(payload: dict) -> list[str]:

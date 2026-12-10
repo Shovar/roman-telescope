@@ -28,7 +28,7 @@ def test_search_runs_on_submit_and_not_sidebar_rerun(synthetic_run, monkeypatch)
     assert calls == []
     at.form_submit_button[0].click().run()
     assert len(calls) == 1 and calls[0][1] > 0
-    assert any("Interpretado como" in item.value for item in at.markdown)
+    assert any("Interpreted as" in item.value for item in at.markdown)
     oid = int(at.session_state["search_result"].rows.iloc[0]["oid"])
     at.button(key=f"object_{oid}").click().run()
     assert len(calls) == 1
@@ -48,8 +48,8 @@ def test_search_shows_only_matching_objects_and_measurements(synthetic_run, monk
     at.run()
     at.text_input[0].set_value("objetos alargados")
     at.form_submit_button[0].click().run()
-    assert any("Objetos mostrados: 2 de 2" in item.value for item in at.subheader)
-    assert len([item for item in at.caption if "Elipticidad" in item.value]) == 2
+    assert any("Objects shown: 2 of 2" in item.value for item in at.subheader)
+    assert len([item for item in at.caption if "Ellipticity" in item.value]) == 2
     assert not at.exception
 
 
@@ -64,7 +64,7 @@ def test_empty_search_results_show_recovery_message(synthetic_run, monkeypatch):
     at.run()
     at.text_input[0].set_value("ningún objeto")
     at.form_submit_button[0].click().run()
-    assert any("No hay objetos" in item.value for item in at.info)
+    assert any("No objects" in item.value for item in at.info)
 
 
 def test_search_reports_model_error(synthetic_run, monkeypatch):

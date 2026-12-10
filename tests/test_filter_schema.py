@@ -141,7 +141,7 @@ def test_similar_to_overrides_order_by(objects_fixture, embeddings_fixture, cfg_
         {"similar_to": target, "order_by": "score", "limit": 10}, VOCAB
     )
     assert filt == {"similar_to": target, "limit": 10}
-    assert describe(filt) == f"los 10 objetos más parecidos al objeto {target}"
+    assert describe(filt) == f"the 10 objects most similar to object {target}"
     out = execute(filt, objects_fixture, embeddings_fixture, cfg_fixture)
     assert out["distance"].is_monotonic_increasing
 
@@ -166,7 +166,7 @@ def test_similar_to_reports_missing_embeddings(objects_fixture, cfg_fixture):
 def test_describe_names_the_star_probability():
     f = parse_filter({"tipo": "estrella", "limit": 10}, VOCAB)
     assert describe(f) == (
-        "los 10 objetos con mayor confianza principal con probabilidad de estrella ≥ 0,8"
+        "the 10 objects with the highest primary confidence with star probability ≥ 0.8"
     )
 
 
@@ -175,7 +175,7 @@ def test_describe_is_deterministic():
         {"order_by": "score", "limit": 20, "ellipticity_min": "vocab:alargada"}, VOCAB
     )
     assert describe(f) == (
-        "los 20 objetos con mayor confianza principal con elipticidad ≥ 0,45"
+        "the 20 objects with the highest primary confidence with ellipticity ≥ 0.45"
     )
 
 
@@ -197,7 +197,7 @@ def test_area_size_flux_and_saturation_are_whitelisted():
         "saturation_frac_max": 0.1,
         "order_by": "flux",
     }
-    assert describe(parsed).startswith("los más brillantes")
+    assert describe(parsed).startswith("the brightest")
 
 
 def test_max_distance_only_with_similar_to():
@@ -205,7 +205,7 @@ def test_max_distance_only_with_similar_to():
         parse_filter({"max_distance": 0.4}, VOCAB)
     parsed = parse_filter({"similar_to": 3, "max_distance": 0.4}, VOCAB)
     assert parsed == {"similar_to": 3, "max_distance": 0.4}
-    assert "distancia ≤ 0,4" in describe(parsed)
+    assert "distance ≤ 0.4" in describe(parsed)
 
 
 def test_execute_area_and_flux_filters(objects_fixture, embeddings_fixture, cfg_fixture):

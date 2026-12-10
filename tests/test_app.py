@@ -58,7 +58,7 @@ def test_missing_column_gives_readable_error(synthetic_run, tmp_path):
     run = load_run(Path(shutil.copytree(synthetic_run.root, tmp_path / "run2")))
     df = read_parquet(run.objects).drop(columns=["s_morph"])
     write_parquet(df, run.objects)
-    with pytest.raises(SchemaError, match="reejecuta"):
+    with pytest.raises(SchemaError, match="re-run"):
         load_objects(run)
 
 
@@ -208,11 +208,11 @@ def test_app_filters_by_measured_shape(synthetic_run):
     at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["run_root"] = str(synthetic_run.root)
     at.run()
-    at.selectbox(key="filter_forma").set_value("Muy alargada").run()
+    at.selectbox(key="filter_forma").set_value("Very elongated").run()
     shown = next(
-        int(item.value.split(" de ")[1])
+        int(item.value.split(" of ")[1])
         for item in at.subheader
-        if item.value.startswith("Objetos mostrados")
+        if item.value.startswith("Objects shown")
     )
     assert shown == int((objects["ellipticity"] >= 0.60).sum())
     assert shown < len(objects)
@@ -223,7 +223,7 @@ def test_app_offers_zoobot_features(synthetic_run):
     at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["run_root"] = str(synthetic_run.root)
     at.run()
-    assert "Brazos espirales: sí" in at.selectbox(key="filter_feature").options
+    assert "Spiral arms: yes" in at.selectbox(key="filter_feature").options
     at.selectbox(key="filter_feature").set_value("has-spiral-arms-euclid_yes").run()
     assert not at.exception
 
@@ -233,7 +233,7 @@ def test_app_shows_descriptions_based_on_measurements(synthetic_run):
     at.session_state["run_root"] = str(synthetic_run.root)
     at.run()
     assert not at.exception
-    assert any("Elipticidad" in caption.value for caption in at.caption)
+    assert any("Ellipticity" in caption.value for caption in at.caption)
     assert all("rareza" not in text.value.lower() for text in at.title)
 
 
@@ -248,5 +248,5 @@ def test_description_does_not_invent_missing_measurements():
     )
     assert "0.60" in text
     assert "42" in text
-    assert "alargada" in text
+    assert "elongated" in text
     assert "nan" not in text.lower()

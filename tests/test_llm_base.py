@@ -26,7 +26,7 @@ def test_extract_json_raises_without_json():
 
 
 def test_raising_provider_is_a_provider_error():
-    with pytest.raises(ProviderError, match="no se pudo conectar"):
+    with pytest.raises(ProviderError, match="could not connect"):
         RaisingProvider().generate_structured("s", "u", {})
 
 
