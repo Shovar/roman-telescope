@@ -1,9 +1,9 @@
-# rarezas
+# Roman telescope - findings
 
-Prototipo local para buscar objetos raros en imágenes públicas del telescopio espacial
-Roman. Procesa una imagen por tiles, detecta fuentes, calcula un embedding de cada recorte
-y ordena los objetos por rareza. Incluye una app Streamlit para explorar el ranking y
-consultar el catálogo en lenguaje natural con un LLM intercambiable (Ollama, Copilot u
+Prototipo local para buscar objetos  en imágenes públicas del telescopio espacial  
+Roman. Procesa una imagen por tiles, detecta fuentes, calcula un embedding de cada recorte  
+y ordena los objetos. Incluye una app Streamlit para explorar el ranking y  
+consultar el catálogo en lenguaje natural con un LLM intercambiable (Ollama, Copilot u  
 OpenCode).
 
 Es un prototipo personal, no un producto: no hay API ni multiusuario, y todo el estado vive
@@ -13,11 +13,11 @@ en ficheros dentro de `runs/`.
 
 1. **ingest**: lee la imagen (PNG/TIFF) y genera tiles con solape.
 2. **detect / filter / group**: detecta fuentes por luminancia, descarta duplicados, bordes y
-   estrellas saturadas, y agrupa fragmentos del mismo objeto.
+ estrellas saturadas, y agrupa fragmentos del mismo objeto.
 3. **embed / score**: calcula embeddings con DINOv2 y puntúa la rareza combinando LOF,
-   Isolation Forest y rasgos morfológicos.
+ Isolation Forest y rasgos morfológicos.
 4. **app**: muestra el ranking, el detalle de cada objeto y permite búsquedas en lenguaje
-   natural que se traducen a filtros validados contra un esquema.
+ natural que se traducen a filtros validados contra un esquema.
 
 Cada paso escribe Parquet y `.npy` en el directorio de la ejecución, así que se puede
 reanudar desde cualquier punto.
@@ -27,7 +27,7 @@ reanudar desde cualquier punto.
 - macOS o Linux con Python 3.11+
 - [uv](https://docs.astral.sh/uv/)
 - Para el LLM: un servidor compatible con OpenAI (por ejemplo Ollama en
-  `http://localhost:11434/v1`) o el CLI de OpenCode
+`http://localhost:11434/v1`) o el CLI de OpenCode
 
 ## Instalación
 
