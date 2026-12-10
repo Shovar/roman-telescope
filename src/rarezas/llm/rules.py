@@ -42,6 +42,27 @@ def _plain(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
 
 
+_FEATURE_WORDS = ("espiral", "barra", "bulbo", "canto", "fusion", "interaccion", "grumo", "estrella")
+
+
+def unsupported_features(text: str) -> bool:
+    plain = _plain(text)
+    if "anill" in plain:
+        return True
+    count = sum(word in plain for word in _FEATURE_WORDS)
+    if "bulbo" in plain and "canto" in plain:
+        count -= 1
+    return count > 1
+
+
+def feature_order_conflict(text: str) -> bool:
+    plain = _plain(text)
+    return (
+        any(word in plain for word in _FEATURE_WORDS)
+        and bool(re.search(r"\b(?:mas\s+(?:brillante|grande)|mayor\s+(?:area|flujo|tamano))", plain))
+    )
+
+
 def _limit(text: str) -> int | None:
     for pattern in _LIMIT_PATTERNS:
         match = pattern.search(text)
@@ -78,6 +99,8 @@ def rule_filter(text: str, vocab: dict) -> dict | None:
     """Best-effort filter for a Spanish query, or ``None`` if nothing matches."""
     plain = _plain(text)
     raw: dict = {}
+    if re.search(r"\brar[oa]", plain) or unsupported_features(text):
+        return None
 
     similar = re.search(
         r"(?:parecid\w*|similar\w*|como)\s+"
@@ -89,10 +112,21 @@ def rule_filter(text: str, vocab: dict) -> dict | None:
         if "muy" in plain:
             raw["max_distance"] = 0.3
 
-    if re.search(r"\bestrellas?\b", plain):
-        raw["tipo"] = "estrella"
-    elif re.search(r"\bgalaxias?\b", plain):
-        raw["tipo"] = "galaxia"
+    if "espiral" in plain:
+        no_arms = re.search(r"\b(?:sin|no)\s+(?:brazos?\s+)?espiral\w*", plain)
+        if re.search(r"\b(?:sin|no)\b", plain) and not no_arms:
+            return None
+        raw["feature"] = "has-spiral-arms-euclid_no" if no_arms else "has-spiral-arms-euclid_yes"
+    elif "barra fuerte" in plain:
+        raw["feature"] = "bar-euclid_strong"
+    elif "barra debil" in plain:
+        raw["feature"] = "bar-euclid_weak"
+    elif re.search(r"\bestrellas?\b", plain):
+        raw["feature"] = "problem-euclid_star"
+    if "feature" in raw and re.search(r"\b(?:sin|no)\b", plain) and "espiral" not in plain:
+        return None
+    if re.search(r"\bgalaxias?\b", plain) and "feature" not in raw:
+        return None
 
     for needle, forma in _FORMS:
         if needle in plain:
@@ -115,18 +149,18 @@ def rule_filter(text: str, vocab: dict) -> dict | None:
     if limit is not None:
         raw["limit"] = limit
 
-    if re.search(r"\b(interesant|llamativ|bonit|vistos|curios)", plain):
-        raw["order_by"] = "interest"
-    elif re.search(r"\b(mas\s+)?brillante", plain):
+    if re.search(r"\b(mas\s+)?brillante", plain):
         raw["order_by"] = "flux"
     elif re.search(r"\b(mas\s+)?grande", plain):
         raw["order_by"] = "area"
     else:
         raw["order_by"] = "score"
+    if "feature" in raw and raw["order_by"] != "score":
+        return None
 
-    semantic = raw.get("order_by") == "interest" or any(
+    semantic = any(
         key in raw
-        for key in ("tipo", "forma", "color", "region", "similar_to", "saturation_frac_min")
+        for key in ("feature", "forma", "color", "region", "similar_to", "saturation_frac_min")
     )
     # "busca cosas raras" carries no filter at all: let the model ask back.
     if not semantic and "limit" not in raw:

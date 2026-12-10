@@ -6,6 +6,7 @@ import math
 import unicodedata
 
 from .base import FilterError
+from ..zoobot import FEATURES
 
 ORDER_BY_VALUES = ("score", "interest", "ellipticity", "area", "flux", "size")
 COLOR_VALUES = ("rojo", "azul", "blanco")
@@ -24,6 +25,8 @@ FORMA_VALUES = (
 WHITELIST = (
     "order_by",
     "limit",
+    "feature",
+    "feature_min",
     "tipo",
     "forma",
     "score_min",
@@ -54,6 +57,7 @@ WHITELIST = (
 
 # Numeric fields: name -> (minimum, maximum).  None means unbounded.
 NUMERIC_FIELDS: dict[str, tuple[float | None, float | None]] = {
+    "feature_min": (0.0, 1.0),
     "score_min": (0.0, 1.0),
     "p_star_min": (0.0, 1.0),
     "p_star_max": (0.0, 1.0),
@@ -104,9 +108,16 @@ def _range_schema(name: str) -> dict:
 FILTER_SCHEMA: dict = {
     "type": "object",
     "properties": {
+        "feature": {
+            "type": "string",
+            "enum": list(FEATURES),
+            "description": "Característica Zoobot; ordena por su probabilidad conjunta. "
+            + "; ".join(f"{key} = {value}" for key, value in FEATURES.items()),
+        },
+        "feature_min": _range_schema("feature_min"),
         "order_by": {
             "type": "string",
-            "enum": list(ORDER_BY_VALUES),
+            "enum": [value for value in ORDER_BY_VALUES if value != "interest"],
             "description": "Columna de ordenación descendente.",
         },
         "limit": {
@@ -115,22 +126,12 @@ FILTER_SCHEMA: dict = {
             "maximum": 200,
             "description": "Número de objetos a devolver.",
         },
-        "tipo": {
-            "type": "string",
-            "enum": list(TIPO_VALUES),
-            "description": (
-                "Estrella (p_star alta) o galaxia (p_star baja); no hay "
-                "clasificación morfológica."
-            ),
-        },
         "forma": {
             "type": "string",
             "enum": list(FORMA_VALUES),
             "description": "Forma medida sobre la imagen, no una clase morfológica.",
         },
         "score_min": _range_schema("score_min"),
-        "p_star_min": _range_schema("p_star_min"),
-        "p_star_max": _range_schema("p_star_max"),
         "ellipticity_min": _range_schema("ellipticity_min"),
         "ellipticity_max": _range_schema("ellipticity_max"),
         "C_min": _range_schema("C_min"),
@@ -383,6 +384,10 @@ def parse_filter(raw: dict, vocab: dict) -> dict:
                     f"order_by debe ser uno de {', '.join(ORDER_BY_VALUES)}"
                 )
             resolved[field] = value
+        elif field == "feature":
+            if not isinstance(value, str) or value not in FEATURES:
+                raise FilterError("característica Zoobot desconocida")
+            resolved[field] = value
         elif field == "color":
             if not isinstance(value, str) or canon_word(value) not in COLOR_ALIASES:
                 raise FilterError(
@@ -398,6 +403,10 @@ def parse_filter(raw: dict, vocab: dict) -> dict:
         resolved.pop("order_by", None)
     elif "max_distance" in resolved:
         raise FilterError("max_distance solo tiene sentido con similar_to")
+    if "feature_min" in resolved and "feature" not in resolved:
+        raise FilterError("feature_min requiere feature")
+    if "feature" in resolved and resolved.get("order_by", "score") != "score":
+        raise FilterError("una característica Zoobot exige ordenar por su probabilidad")
 
     for field, allowed in (("tipo", TIPO_VALUES), ("forma", FORMA_VALUES)):
         if field not in raw:
@@ -436,8 +445,11 @@ def describe(filt: dict) -> str:
     if target is not None:
         base = f"los {limit} objetos más parecidos" if limit else "los objetos más parecidos"
         base += f" al objeto {target}"
+    elif "feature" in filt:
+        base = f"los {limit} objetos" if limit else "los objetos"
+        base += f" ordenados por {FEATURES[filt['feature']]}"
     elif order_by == "score":
-        base = f"las {limit} más raras" if limit else "las más raras"
+        base = f"los {limit} objetos con mayor confianza principal" if limit else "los objetos con mayor confianza principal"
     else:
         qualifier = {
             "area": "más grandes",
@@ -449,6 +461,8 @@ def describe(filt: dict) -> str:
         base = f"los {limit} {qualifier}" if limit else f"los {qualifier}"
 
     conditions: list[str] = []
+    if "feature_min" in filt:
+        conditions.append(f"probabilidad conjunta ≥ {_fmt(filt['feature_min'])}")
     if "score_min" in filt:
         conditions.append(f"score ≥ {_fmt(filt['score_min'])}")
     for family in (

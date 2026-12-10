@@ -165,14 +165,18 @@ def test_similar_to_reports_missing_embeddings(objects_fixture, cfg_fixture):
 
 def test_describe_names_the_star_probability():
     f = parse_filter({"tipo": "estrella", "limit": 10}, VOCAB)
-    assert describe(f) == "las 10 más raras con probabilidad de estrella ≥ 0,8"
+    assert describe(f) == (
+        "los 10 objetos con mayor confianza principal con probabilidad de estrella ≥ 0,8"
+    )
 
 
 def test_describe_is_deterministic():
     f = parse_filter(
         {"order_by": "score", "limit": 20, "ellipticity_min": "vocab:alargada"}, VOCAB
     )
-    assert describe(f) == "las 20 más raras con elipticidad ≥ 0,45"
+    assert describe(f) == (
+        "los 20 objetos con mayor confianza principal con elipticidad ≥ 0,45"
+    )
 
 
 def test_area_size_flux_and_saturation_are_whitelisted():

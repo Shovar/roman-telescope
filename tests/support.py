@@ -35,7 +35,7 @@ class FakeEmbedder:
         self.model_name = "fake-dinov2"
         self.calls = 0
 
-    def encode_batch(self, images: list[Image.Image]) -> np.ndarray:
+    def encode_batch(self, images: list[Image.Image], size: int = 224) -> np.ndarray:
         self.calls += 1
         rows = []
         for img in images:

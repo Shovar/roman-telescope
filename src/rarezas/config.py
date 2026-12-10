@@ -56,7 +56,11 @@ DEFAULT_CONFIG: dict = {
         # 0.98 * 255 = 250 for 8-bit data, 0.98 * 65535 for uint16.
         "saturation_value": None,
         "saturation_frac": 0.98,
-        "saturation_drop": 0.05,
+        # Fraction of the detection that must be clipped before it is dropped.
+        # 1.0 keeps saturated cores and only flags them: in a stretched press
+        # JPEG the nucleus of a bright galaxy sits at 255, and dropping it
+        # deleted exactly the objects the app is meant to surface.
+        "saturation_drop": 1.0,
         "saturation_flag": 0.01,
         "streak_ratio": 12.0,
         "streak_b_max": 8.0,
@@ -73,7 +77,15 @@ DEFAULT_CONFIG: dict = {
         "alpha": 0.5,
         "rerank_from": 51,
     },
-    "embed": {"model": "facebook/dinov2-small", "batch": 128, "device": "auto"},
+    "embed": {
+        "model": "facebook/dinov2-small",
+        "batch": 128,
+        "device": "auto",
+        # Full-frame resize, no center crop: the stock 256->224 crop lost
+        # ~12 % of every border, which on a cutout is the object's outskirts.
+        "input_size": 224,
+    },
+    "classify": {"batch": 32, "device": "auto"},
     "score": {
         "pca_dims": 32,
         "lof_k": 20,
@@ -163,6 +175,8 @@ def validate(cfg: dict) -> None:
         raise ConfigError("group.scale debe ser positivo")
     if not 0 < float(cfg["filter"]["saturation_frac"]) <= 1:
         raise ConfigError("filter.saturation_frac debe estar en (0, 1]")
+    if not 0 < float(cfg["filter"]["saturation_drop"]) <= 1:
+        raise ConfigError("filter.saturation_drop debe estar en (0, 1] (1 = solo marcar)")
     diffuse = cfg["detect"].get("diffuse", {})
     if diffuse.get("enabled") and float(diffuse.get("sigma", 0)) <= 0:
         raise ConfigError("detect.diffuse.sigma debe ser positivo")
@@ -174,6 +188,8 @@ def validate(cfg: dict) -> None:
         raise ConfigError("star.alpha debe estar en (0, 1]")
     if int(cfg["star"]["rerank_from"]) < 1:
         raise ConfigError("star.rerank_from debe ser >= 1")
+    if int(cfg["classify"]["batch"]) < 1:
+        raise ConfigError("classify.batch debe ser >= 1")
 
 
 def load_config(path: Path | None = None) -> dict:
@@ -241,6 +257,7 @@ def new_run(
     if not image.exists():
         raise ConfigError(f"no existe la imagen: {image}")
     from .imageio import image_size
+    from .zoobot import MODEL_REPOSITORY, MODEL_REVISION, MODEL_SHA256
 
     if run_id is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -252,6 +269,13 @@ def new_run(
     width, height = image_size(image)
     saved = copy.deepcopy(cfg)
     saved["run_id"] = run_id
+    saved["classifier"] = "zoobot-euclid-v1"
+    saved["classification_model"] = {
+        "repository": MODEL_REPOSITORY,
+        "revision": MODEL_REVISION,
+        "sha256": MODEL_SHA256,
+        "input": "RGB, resize 224x224, float32 [0,1]",
+    }
     saved["created_at"] = datetime.now(timezone.utc).isoformat()
     saved["seed"] = cfg["seed"]
     saved["versions"] = _versions()

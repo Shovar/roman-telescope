@@ -1,8 +1,8 @@
 # Roman telescope - findings
 
-Prototipo local para buscar objetos  en imágenes públicas del telescopio espacial  
-Roman. Procesa una imagen por tiles, detecta fuentes, calcula un embedding de cada recorte  
-y ordena los objetos. Incluye una app Streamlit para explorar el ranking y  
+Prototipo local para detectar objetos y explorar estructuras galácticas en imágenes
+astronómicas. Procesa una imagen por tiles y clasifica cada recorte con Zoobot. Incluye
+una app Streamlit para explorar las clasificaciones y
 consultar el catálogo en lenguaje natural con un LLM intercambiable (Ollama, Copilot u  
 OpenCode).
 
@@ -12,15 +12,27 @@ en ficheros dentro de `runs/`.
 ## Cómo funciona
 
 1. **ingest**: lee la imagen (PNG/TIFF) y genera tiles con solape.
-2. **detect / filter / group**: detecta fuentes por luminancia, descarta duplicados, bordes y
- estrellas saturadas, y agrupa fragmentos del mismo objeto.
-3. **embed / score**: calcula embeddings con DINOv2 y puntúa la rareza combinando LOF,
- Isolation Forest y rasgos morfológicos.
+2. **detect / filter / group**: detecta fuentes por luminancia, filtra detecciones y
+ agrupa fragmentos del mismo objeto.
+3. **cutout / morph / classify**: crea recortes, mide su forma y usa Zoobot Euclid
+ preentrenado para estimar características morfológicas. El encoder también proporciona
+ vectores para buscar objetos parecidos.
 4. **app**: muestra el ranking, el detalle de cada objeto y permite búsquedas en lenguaje
  natural que se traducen a filtros validados contra un esquema.
 
-Cada paso escribe Parquet y `.npy` en el directorio de la ejecución, así que se puede
-reanudar desde cualquier punto.
+La vista ordena por la confianza de la respuesta principal o, al elegir una
+característica, por su probabilidad conjunta. Las preguntas dependientes se multiplican
+por las probabilidades de sus respuestas precursoras; no se deben comparar directamente
+las probabilidades de preguntas distintas. Son estimaciones de fracciones de voto, no
+certezas ni una validación para Roman. Zoobot solo clasifica lo que detecta el pipeline;
+no recupera galaxias omitidas. El modelo no incluye una clase de anillos.
+
+El checkpoint se descarga de Hugging Face en la primera ejecución y se comprueba su
+SHA-256. Se usa RGB a 224×224 y valores entre 0 y 1; no se ha podido confirmar que
+ese sea exactamente el preprocesado utilizado para entrenar este checkpoint. La ficha
+del checkpoint no especifica licencia: compruébala antes de redistribuir los pesos.
+Las ejecuciones antiguas se conservan sin cambios y requieren una ejecución nueva
+para clasificarlas con Zoobot.
 
 ## Requisitos
 
@@ -77,7 +89,7 @@ Los tests marcados como `slow` hacen integración real y se pueden omitir con
 
 ```text
 app.py               interfaz Streamlit
-src/rarezas/         pipeline, detección, scoring, LLM y CLI
+src/rarezas/         pipeline, detección, clasificación, LLM y CLI
 config/              configuración, vocabulario y corpus de consultas
 docs/                diseño, plan y revisión manual del ranking
 scripts/             lanzador y utilidades
@@ -89,6 +101,6 @@ resultados locales.
 
 ## Estado
 
-Las cifras y conclusiones del prototipo están en `docs/superpowers/specs/` y
-`docs/reviews/`. El resultado puede ser negativo y aun así ser útil: el objetivo es medir si
-el ranking y el LLM sirven, no demostrar que funcionan.
+Las revisiones históricas en `docs/` describen el sistema anterior de rareza y no
+constituyen una evaluación de Zoobot. Para medir su precisión hacen falta etiquetas
+independientes y representativas.

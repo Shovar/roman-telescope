@@ -15,6 +15,19 @@ def test_side_and_border_padding(synthetic_image):
     assert edge.size == (96, 96) and edge.mode == "RGB"
 
 
+def test_shared_bounds_preserve_relative_brightness():
+    # Two identical blobs, one bright and one faint.  With one stretch for the
+    # whole run they must not come out at the same contrast.
+    cfg = load_config()
+    arr = np.full((64, 128, 3), 20.0, dtype=np.float32)
+    arr[28:36, 28:36] = 120.0
+    arr[28:36, 92:100] = 40.0
+    bounds = (10.0, 200.0)
+    bright = np.asarray(make_cutout(arr, 32, 32, 32, cfg, bounds), dtype=float).mean()
+    faint = np.asarray(make_cutout(arr, 96, 32, 32, cfg, bounds), dtype=float).mean()
+    assert bright > faint + 5
+
+
 def test_asinh_is_monotonic_and_normalized():
     img = Image.new("RGB", (96, 96), (0, 0, 0))
     px = np.array(make_cutout(img, 48, 48, 64, load_config()))

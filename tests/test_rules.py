@@ -2,8 +2,8 @@ from rarezas.llm.rules import rule_filter
 from support import VOCAB
 
 
-def test_interesting_query_uses_the_interest_order():
-    assert rule_filter("objetos interesantes", VOCAB) == {"order_by": "interest"}
+def test_interesting_query_needs_clarification():
+    assert rule_filter("objetos interesantes", VOCAB) is None
 
 
 def test_colour_and_shape_without_a_number():
@@ -11,8 +11,7 @@ def test_colour_and_shape_without_a_number():
         "color": "rojo",
         "order_by": "score",
     }
-    assert rule_filter("galaxias muy alargadas", VOCAB) == {
-        "p_star_max": 0.80,
+    assert rule_filter("fuentes muy alargadas", VOCAB) == {
         "ellipticity_min": 0.60,
         "order_by": "score",
     }
@@ -20,11 +19,10 @@ def test_colour_and_shape_without_a_number():
 
 
 def test_top_n_and_order_words():
-    assert rule_filter("las 10 más raras", VOCAB) == {"order_by": "score", "limit": 10}
-    assert rule_filter("las 20 galaxias más grandes", VOCAB) == {
+    assert rule_filter("las 10 más raras", VOCAB) is None
+    assert rule_filter("las 20 fuentes más grandes", VOCAB) == {
         "order_by": "area",
         "limit": 20,
-        "p_star_max": 0.80,
     }
     assert rule_filter("las 5 más brillantes", VOCAB) == {
         "order_by": "flux",
@@ -53,3 +51,18 @@ def test_similar_reference_and_region():
 def test_vague_query_has_no_rule_filter():
     assert rule_filter("busca algo raro", VOCAB) is None
     assert rule_filter("¿qué me recomiendas?", VOCAB) is None
+
+
+def test_spiral_negation_and_unsupported_combinations():
+    assert rule_filter("galaxias sin brazos espirales", VOCAB)["feature"] == (
+        "has-spiral-arms-euclid_no"
+    )
+    assert rule_filter("espirales sin barra", VOCAB) is None
+    assert rule_filter("espirales con anillos", VOCAB) is None
+    assert rule_filter("espirales más brillantes", VOCAB) is None
+
+
+def test_edge_on_bulge_is_one_supported_question():
+    from rarezas.llm.rules import unsupported_features
+
+    assert not unsupported_features("bulbo de canto redondeado")

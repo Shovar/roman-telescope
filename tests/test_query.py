@@ -14,7 +14,7 @@ def test_invalid_then_valid_retries_once(
         ['{"sort_by":"score"}', '{"order_by":"score","limit":5}']
     )
     res = answer(
-        "las 5 más raras",
+        "los 5 objetos con mayor confianza",
         provider,
         objects_fixture,
         embeddings_fixture,
@@ -24,7 +24,7 @@ def test_invalid_then_valid_retries_once(
     )
     assert res.attempts == 2 and len(res.rows) == 5
     assert provider.calls == 2
-    assert res.interpreted == "las 5 más raras"
+    assert res.interpreted == "los 5 objetos con mayor confianza principal"
 
 
 def test_two_failures_raise_query_error(
@@ -50,9 +50,9 @@ def test_clarify_does_not_execute(
         raise AssertionError("execute no debe llamarse")
 
     monkeypatch.setattr("rarezas.llm.query.execute", boom)
-    provider = FakeProvider(['{"clarify":"¿Rareza global o local?"}'])
+    provider = FakeProvider(['{"clarify":"¿Qué característica quieres buscar?"}'])
     res = answer(
-        "busca cosas raras",
+        "busca algo",
         provider,
         objects_fixture,
         embeddings_fixture,

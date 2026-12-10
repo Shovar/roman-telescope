@@ -22,9 +22,8 @@ def test_payload_contains_only_ficha_data(row_fixture, objects_fixture):
     assert set(p) == {
         "oid",
         "score",
-        "s_lof",
-        "s_iso",
-        "s_morph",
+        "clasificacion",
+        "caracteristicas",
         "morph_deviation",
         "neighbors",
         "flags",

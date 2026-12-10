@@ -11,17 +11,30 @@ from rarezas.tables import SchemaError, read_parquet, write_parquet
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
-def test_view_order_prefers_interest_and_falls_back_to_score():
+def test_view_orders_by_primary_class_confidence():
     import pandas as pd
-    from app import _order_view
+    from app import _presentation_order
 
     rows = pd.DataFrame(
         {"oid": [1, 2, 3], "score": [0.9, 0.5, 0.1], "interest": [0.2, 0.95, 0.1]}
     )
-    assert list(_order_view(rows, "Interés")["oid"]) == [2, 1, 3]
-    assert list(_order_view(rows, "Rareza")["oid"]) == [1, 2, 3]
-    old = rows.drop(columns=["interest"])
-    assert list(_order_view(old, "Interés")["oid"]) == [1, 2, 3]
+    assert list(_presentation_order(rows)["oid"]) == [1, 2, 3]
+
+
+def test_sidebar_filter_is_applied_before_search_limit():
+    import pandas as pd
+    from app import _execute_with_sidebar
+
+    objects = pd.DataFrame({
+        "oid": [1, 2, 3], "score": [0.9, 0.8, 0.7],
+        "has-spiral-arms-euclid_yes": [0.1, 0.2, 0.9],
+    })
+    rows = _execute_with_sidebar(
+        {"order_by": "score", "limit": 1},
+        {"feature": "has-spiral-arms-euclid_yes", "feature_min": 0.5},
+        objects, None, {}, {},
+    )
+    assert rows["oid"].tolist() == [3]
 
 
 def test_marker_scale_is_bounded():
@@ -206,11 +219,12 @@ def test_app_filters_by_measured_shape(synthetic_run):
     assert not at.exception
 
 
-def test_app_does_not_offer_tipo_without_p_star(synthetic_run):
+def test_app_offers_zoobot_features(synthetic_run):
     at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["run_root"] = str(synthetic_run.root)
     at.run()
-    assert at.selectbox(key="filter_tipo").value == "Cualquiera"
+    assert "Brazos espirales: sí" in at.selectbox(key="filter_feature").options
+    at.selectbox(key="filter_feature").set_value("has-spiral-arms-euclid_yes").run()
     assert not at.exception
 
 

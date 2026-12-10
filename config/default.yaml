@@ -21,8 +21,9 @@ detect:
   # Black padding / no-exposure regions are masked before SEP sees them: a
   # background fitted across the exposure edge becomes a full-tile stripe.
   nodata_dilate: 4
-  # A detection spanning this fraction of both tile axes is a background
-  # artifact, not an object.
+  # A detection spanning this fraction of a tile axis *and* running into the
+  # tile border is a background artifact.  The border condition matters: a
+  # large galaxy centred in the tile fills it just as much and must survive.
   reject_tile_span: 0.8
 filter:
   dedupe_px: 3
@@ -34,7 +35,10 @@ filter:
   # ceiling (0.98 * 255 = 250 on 8-bit, 0.98 * 65535 on uint16).
   saturation_value: null
   saturation_frac: 0.98
-  saturation_drop: 0.05
+  # Clipped fraction above which an object is dropped.  1.0 = never drop: a
+  # bright nucleus in a stretched press JPEG is at 255, and saturation is a
+  # flag on the card (bit 2), not a reason to delete the galaxy.
+  saturation_drop: 1.0
   saturation_flag: 0.01
   # Diffraction spikes and reflections are thin, very elongated detections.
   streak_ratio: 12.0
@@ -69,6 +73,12 @@ cutout:
 embed:
   model: facebook/dinov2-small
   batch: 128
+  device: auto
+  # Resize the whole cutout to this size.  The stock processor resizes to 256
+  # and center-crops to 224, losing ~12 % of every border.
+  input_size: 224
+classify:
+  batch: 32
   device: auto
 score:
   pca_dims: 32

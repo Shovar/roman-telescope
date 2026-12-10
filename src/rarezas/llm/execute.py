@@ -66,6 +66,14 @@ def execute(
     frame = objects.reset_index(drop=True).copy()
     mask = np.ones(len(frame), dtype=bool)
 
+    feature = filt.get("feature")
+    if feature is not None:
+        if "similar_to" not in filt and filt.get("order_by", "score") != "score":
+            raise FilterError("una característica Zoobot exige ordenar por su probabilidad")
+        if feature not in frame.columns:
+            raise FilterError(f"esta ejecución no tiene la característica {feature}")
+        mask &= frame[feature].to_numpy() >= float(filt.get("feature_min", 0))
+
     for field, column in _COLUMNS.items():
         if field not in filt:
             continue
@@ -124,6 +132,10 @@ def execute(
         frame = frame[mask].sort_values(
             ["distance", "oid"], ascending=[True, True], kind="mergesort"
         )
+    elif feature is not None:
+        frame = frame[mask].sort_values(
+            [feature, "oid"], ascending=[False, True], kind="mergesort"
+        )
     elif "order_by" in filt:
         order_by = filt["order_by"]
         if order_by not in _ORDER_COLUMNS:
@@ -132,6 +144,8 @@ def execute(
             raise FilterError(
                 f"esta ejecución no tiene {order_by}; reejecuta el pipeline"
             )
+        if order_by == "interest" and frame[order_by].isna().all():
+            raise FilterError("esta ejecución no calcula puntuación de interés")
         frame = frame[mask].sort_values(
             [order_by, "oid"], ascending=[False, True], kind="mergesort"
         )

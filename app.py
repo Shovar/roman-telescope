@@ -23,7 +23,8 @@ from rarezas.llm.execute import execute
 from rarezas.llm.query import QueryResult, answer
 from rarezas.llm.registry import make_provider
 from rarezas.llm.schema import ORDER_BY_VALUES, describe, parse_filter
-from rarezas.tables import SchemaError, read_objects
+from rarezas.tables import SchemaError
+from rarezas.zoobot import FEATURES, load_embeddings, read_classified_objects
 
 REPO = Path(__file__).resolve().parent
 RUNS_DIR = REPO / "runs"
@@ -57,7 +58,10 @@ def _mtime(path) -> float:
 
 def _stamp(run) -> str:
     """Cache key from the files a view depends on, not just the run id."""
-    parts = [_mtime(run.objects), _mtime(run.config), _mtime(run.preview)]
+    parts = [
+        _mtime(run.objects), _mtime(run.config), _mtime(run.preview),
+        _mtime(run.root / "morphology.parquet"),
+    ]
     try:
         saved = yaml.safe_load(Path(run.config).read_text()) or {}
         source = saved.get("image", {}).get("path")
@@ -94,7 +98,7 @@ def marker_radius(area: float, area_max: float | None = None) -> int:
 
 @st.cache_data(show_spinner=False)
 def _load_objects_cached(root: str, stamp: str) -> pd.DataFrame:
-    return read_objects(load_run(Path(root)))
+    return read_classified_objects(load_run(Path(root)))
 
 
 def load_objects(run) -> pd.DataFrame:
@@ -136,21 +140,10 @@ def save_label(run, row, label: str) -> Path:
 
 
 def _presentation_order(rows: pd.DataFrame) -> pd.DataFrame:
-    """Default order: the gated re-rank when it exists, else the score order."""
-    if "display_rank" in rows.columns and len(rows) and bool((rows["display_rank"] > 0).all()):
-        return rows.sort_values(["display_rank", "oid"], kind="mergesort")
+    """Order by the confidence of the primary morphology response."""
     if "score" in rows.columns and len(rows):
         return rows.sort_values(["score", "oid"], ascending=[False, True], kind="mergesort")
     return rows
-
-
-def _order_view(rows: pd.DataFrame, mode: str) -> pd.DataFrame:
-    """Browse order: visual interest when the run has it, else rarity."""
-    if mode == "Interés" and "interest" in rows.columns and rows["interest"].notna().any():
-        return rows.sort_values(
-            ["interest", "oid"], ascending=[False, True], kind="mergesort"
-        )
-    return _presentation_order(rows)
 
 
 @st.cache_data(show_spinner=False)
@@ -260,6 +253,9 @@ def annotated_preview(
 
 def describe_characteristics(row: pd.Series, vocab: dict) -> str:
     parts = []
+    morphology = row.get("morphology")
+    if morphology in FEATURES:
+        parts.append(f"{FEATURES[morphology]} ({float(row['score']):.0%})")
     for field, label, suffix in (
         ("ellipticity", "Elipticidad", ""),
         ("A", "asimetría", ""),
@@ -284,6 +280,20 @@ def _apply_filter(filt: dict, objects, embeddings, cfg, attempts: int = 0) -> Qu
     """Execute a filter directly (no model) and package it like a search."""
     rows = execute(filt, objects, embeddings, cfg)
     return QueryResult(describe(filt), filt, rows, attempts, None, source="manual")
+
+
+def _execute_with_sidebar(filt, manual, objects, embeddings, cfg, vocab) -> pd.DataFrame:
+    combined = dict(filt)
+    for key, value in parse_filter(manual, vocab).items():
+        if key == "feature" and key in combined and combined[key] != value:
+            raise FilterError("solo se puede seleccionar una característica Zoobot")
+        if key in combined and key.endswith("_min"):
+            combined[key] = max(combined[key], value)
+        elif key in combined and key.endswith("_max"):
+            combined[key] = min(combined[key], value)
+        else:
+            combined[key] = value
+    return execute(parse_filter(combined, vocab), objects, embeddings, cfg)
 
 
 def _direct_search(filt: dict, root, objects, embeddings, cfg) -> None:
@@ -437,8 +447,10 @@ def _filter_editor(
                 value=int(min(_num(filt.get("limit"), 20), 200)), step=1,
             )
             order = st.selectbox(
-                "Ordenar por", ORDER_BY_VALUES,
-                index=ORDER_BY_VALUES.index(filt.get("order_by", "score")),
+                "Ordenar por", [value for value in ORDER_BY_VALUES if value != "interest"],
+                index=[value for value in ORDER_BY_VALUES if value != "interest"].index(
+                    filt.get("order_by", "score")
+                ),
             )
             color = st.selectbox(
                 "Color", ["cualquiera", "rojo", "azul", "blanco"],
@@ -450,7 +462,7 @@ def _filter_editor(
                 value=min(_num(filt.get("ellipticity_min"), 0.0), 1.0), step=0.05,
             )
             score = st.slider(
-                "Score mínimo", 0.0, 1.0,
+                "Confianza mínima de la clase principal", 0.0, 1.0,
                 value=min(_num(filt.get("score_min"), 0.0), 1.0), step=0.01,
             )
             area = st.number_input(
@@ -469,7 +481,7 @@ def _filter_editor(
             edited["score_min"] = float(score)
         if area > 0:
             edited["area_min"] = float(area)
-        for key in ("similar_to", "max_distance", "region", "tipo"):
+        for key in ("similar_to", "max_distance", "region", "feature", "feature_min"):
             if key in filt:
                 edited[key] = filt[key]
         try:
@@ -500,15 +512,9 @@ def _show_detail(run, objects: pd.DataFrame, oid: int) -> None:
 
     st.write(
         {
-            "score": round(float(row["score"]), 3),
-            "p(estrella)": (
-                round(float(row["p_star"]), 3)
-                if "p_star" in row and pd.notna(row["p_star"])
-                else "n/d"
-            ),
-            "s_lof": round(float(row["s_lof"]), 3),
-            "s_iso": round(float(row["s_iso"]), 3),
-            "s_morph": round(float(row["s_morph"]), 3),
+            "clase principal": FEATURES.get(row["morphology"], row["morphology"]),
+            "confianza": round(float(row["score"]), 3),
+            "coordenadas (x, y)": (round(float(row["x"]), 1), round(float(row["y"]), 1)),
             "elipticidad": round(float(row["ellipticity"]), 3),
             "C / A / S": (
                 round(float(row["C"]), 2),
@@ -526,9 +532,14 @@ def _show_detail(run, objects: pd.DataFrame, oid: int) -> None:
     )
 
     st.caption(
-        "s_lof: densidad local frente a sus vecinos · s_iso: IsolationForest · "
-        "s_morph: forma extrema frente al resto · score = media ponderada."
+        "Zoobot estima fracciones de voto. Las respuestas dependientes se muestran "
+        "como probabilidades conjuntas; no son certezas ni están validadas para Roman."
     )
+    with st.expander("Todas las características Zoobot"):
+        st.dataframe(pd.DataFrame([
+            {"característica": title, "probabilidad conjunta": float(row[key])}
+            for key, title in FEATURES.items() if key in row and pd.notna(row[key])
+        ]), hide_index=True)
 
     raw_neighbors = row.get("neighbors")
     raw_distances = row.get("neighbor_dist")
@@ -556,10 +567,7 @@ def _show_detail(run, objects: pd.DataFrame, oid: int) -> None:
     if st.button("Buscar parecidos", key=f"similar_{oid}"):
         st.session_state["similar_request"] = int(oid)
         st.rerun()
-    st.caption(
-        "Etiquetar escribe runs/…/labels.csv; al reejecutar el paso score, "
-        "esas etiquetas alimentan p_star y el reranking."
-    )
+    st.caption("Las etiquetas de revisión se guardan en runs/…/labels.csv.")
     columns = st.columns(len(LABEL_CHOICES))
     for column, (label, text) in zip(columns, LABEL_CHOICES):
         if column.button(text, key=f"label_{label}_{oid}"):
@@ -595,7 +603,7 @@ def main() -> None:
 
     try:
         objects = load_objects(run)
-        embeddings = np.load(run.embeddings) if run.embeddings.exists() else None
+        embeddings = load_embeddings(run, objects) if run.embeddings.exists() else None
     except (SchemaError, OSError, ValueError) as exc:
         st.error(str(exc))
         return
@@ -614,38 +622,26 @@ def main() -> None:
             st.session_state["search_error"] = str(exc)
             st.session_state["search_run"] = str(root.resolve())
 
-    has_p_star = "p_star" in objects.columns and bool(objects["p_star"].notna().any())
-    if not has_p_star and st.session_state.get("filter_tipo") not in (None, "Cualquiera"):
-        st.session_state["filter_tipo"] = "Cualquiera"
     with st.sidebar.expander("Filtros", expanded=True):
-        tipo_label = st.selectbox(
-            "Tipo",
-            ["Cualquiera", *TIPO_CHOICES] if has_p_star else ["Cualquiera"],
-            key="filter_tipo",
-            help="Estrella usa p_star; galaxia es el resto de objetos.",
+        feature = st.selectbox(
+            "Característica Zoobot", [None, *[key for key in FEATURES if key in objects]],
+            format_func=lambda value: FEATURES[value] if value else "Cualquiera",
+            key="filter_feature",
         )
-        if not has_p_star:
-            st.caption("Esta ejecución no tiene p_star: el tipo no se puede filtrar.")
+        feature_min = st.slider(
+            "Probabilidad conjunta mínima", 0.0, 1.0, 0.0, 0.05,
+            disabled=feature is None,
+        )
         forma_label = st.selectbox(
             "Forma",
             ["Cualquiera", *FORMA_CHOICES],
             key="filter_forma",
             help="Medidas de la imagen, no clases morfológicas.",
         )
-        view_mode = st.selectbox(
-            "Ordenar la vista",
-            ["Interés", "Rareza"],
-            key="view_order",
-            help=(
-                "Interés prioriza objetos grandes, con color y estructura "
-                "(galaxias y nebulosas) y penaliza estrellas; rareza usa la "
-                "puntuación de anomalía. Las ejecuciones antiguas no tienen "
-                "interés y caen en rareza."
-            ),
-        )
         manual: dict = {}
-        if tipo_label != "Cualquiera":
-            manual["tipo"] = TIPO_CHOICES[tipo_label]
+        if feature:
+            manual["feature"] = feature
+            manual["feature_min"] = feature_min
         if forma_label != "Cualquiera":
             manual["forma"] = FORMA_CHOICES[forma_label]
         try:
@@ -658,7 +654,6 @@ def main() -> None:
         except FilterError as exc:
             st.error(str(exc))
             filtered = objects
-        filtered = _order_view(filtered, view_mode)
         st.caption(f"{len(filtered)} objetos cumplen los filtros")
 
     with st.sidebar.expander("Opciones de búsqueda"):
@@ -694,9 +689,8 @@ def main() -> None:
         )
         submitted = st.form_submit_button("Buscar")
     st.caption(
-        "Busca por forma, tipo, color, posición o similitud con otro objeto. "
-        "El tipo (galaxia/estrella) usa la probabilidad p_star de la ejecución; "
-        "la forma usa las medidas de la imagen, no un clasificador morfológico."
+        "Busca por característica Zoobot, medidas de forma, color, posición o similitud. "
+        "Las clasificaciones son estimaciones, no certezas."
     )
 
     default_rows = filtered
@@ -729,9 +723,15 @@ def main() -> None:
         rows = objects.iloc[0:0]
     elif same_run and result is not None:
         rows = result.rows
-        if manual:
-            rows = rows[rows["oid"].isin(set(filtered["oid"]))]
-        if result.filt.get("order_by", "score") == "score" and "similar_to" not in result.filt:
+        if manual and result.clarify is None:
+            try:
+                rows = _execute_with_sidebar(result.filt, manual, objects, embeddings, cfg, vocab)
+            except FilterError as exc:
+                st.error(str(exc))
+                rows = objects.iloc[0:0]
+        if (result.filt.get("order_by", "score") == "score"
+                and "similar_to" not in result.filt
+                and "feature" not in result.filt and "feature" not in manual):
             rows = _presentation_order(rows)
         if result.clarify:
             st.info(result.clarify)

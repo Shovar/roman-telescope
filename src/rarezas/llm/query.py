@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from .base import FilterError, LLMProvider, ProviderError, QueryError
 from .execute import execute
 from .prompts import QUERY_SYSTEM
 from .registry import record_call
-from .rules import rule_filter
+from .rules import feature_order_conflict, rule_filter, unsupported_features
 from .schema import FILTER_SCHEMA, describe, parse_filter
 
 
@@ -70,6 +71,15 @@ def answer(
     attempts fail, the deterministic parser is the last resort, so a small or
     unreachable model degrades to rules instead of an error.
     """
+    if re.search(r"\b(?:rar(?:[oa]s?|eza)|an[oó]mal\w*)\b", text, re.IGNORECASE):
+        question = "La rareza ya no se calcula. Indica una característica morfológica."
+        return QueryResult("", {"clarify": question}, objects.iloc[0:0].copy(), 0, question, source="reglas")
+    if unsupported_features(text):
+        question = "No se admiten anillos ni varias características Zoobot simultáneas; elige una."
+        return QueryResult("", {"clarify": question}, objects.iloc[0:0].copy(), 0, question, source="reglas")
+    if feature_order_conflict(text):
+        question = "Al elegir una característica Zoobot se ordena por su probabilidad, no por brillo o tamaño."
+        return QueryResult("", {"clarify": question}, objects.iloc[0:0].copy(), 0, question, source="reglas")
     user = text
     last_error = ""
     for attempt in (1, 2):
@@ -91,6 +101,13 @@ def answer(
                     "la consulta contiene un filtro derivable; traduce eso a "
                     "campos en vez de pedir aclaración"
                 )
+            inferred = rule_filter(text, vocab)
+            if (
+                inferred is not None
+                and inferred.get("feature") == "has-spiral-arms-euclid_no"
+                and filt.get("feature") != "has-spiral-arms-euclid_no"
+            ):
+                raise FilterError("la consulta pide ausencia de brazos espirales")
             rows = execute(filt, objects, embeddings, cfg)
         except FilterError as exc:
             last_error = str(exc)

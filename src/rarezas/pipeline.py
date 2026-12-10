@@ -5,24 +5,21 @@ from __future__ import annotations
 import csv
 import resource
 import sys
+import tempfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
-import numpy as np
-import pandas as pd
-
 from .config import RunPaths, load_run, new_run
 from .cutout import cutout_all
 from .detect import detect_all
-from .embed import embed_all
 from .filtering import apply_filters, assign_oids, dedupe
 from .grouping import add_group_scores, containment_groups
 from .ingest import Tile, ingest
 from .morph import morph_all
-from .score import attach_interest, score_all
-from .star import attach_p_star, load_reference, rerank_evidence, star_probability
 from .tables import read_objects, read_parquet, write_objects
+from .zoobot import classify_all
 
 
 class PipelineError(Exception):
@@ -37,9 +34,8 @@ STEPS: tuple[str, ...] = (
     "ids",
     "group",
     "cutout",
-    "embed",
     "morph",
-    "score",
+    "classify",
 )
 
 LOG_COLUMNS = ["timestamp", "step", "seconds", "rss_mb", "n_objects", "note"]
@@ -91,6 +87,10 @@ def run_pipeline(
         import yaml
 
         saved = yaml.safe_load(run.config.read_text()) or {}
+        if saved.get("classifier") != "zoobot-euclid-v1":
+            raise PipelineError(
+                f"la ejecución {run_id} es antigua; crea otra para clasificar con Zoobot"
+            )
         saved_crop = saved.get("image", {}).get("crop")
         if crop is not None and saved_crop is not None and list(crop) != list(saved_crop):
             raise PipelineError(
@@ -107,6 +107,10 @@ def run_pipeline(
         if unknown:
             raise PipelineError(f"pasos desconocidos: {', '.join(unknown)}")
         selected = [s for s in STEPS if s in steps]
+
+    if any(step not in {"morph", "classify"} for step in selected):
+        (run.root / "morphology.parquet").unlink(missing_ok=True)
+        run.embeddings.unlink(missing_ok=True)
 
     for step in selected:
         started = perf_counter()
@@ -169,12 +173,6 @@ def run_pipeline(
             cutout_all(image, run, cfg)
             n_objects = len(read_objects(run))
             note = f"cutouts={n_objects} asinh_a={cfg['cutout']['asinh_a']}"
-        elif step == "embed":
-            if not run.cutouts.exists():
-                raise PipelineError("ejecuta antes cutout")
-            vectors = embed_all(run, cfg)
-            n_objects = len(vectors)
-            note = f"embeddings={vectors.shape[0]}x{vectors.shape[1]}"
         elif step == "morph":
             if not run.objects.exists():
                 raise PipelineError("ejecuta antes detect")
@@ -186,52 +184,25 @@ def run_pipeline(
             write_objects(merged, run)
             n_objects = len(merged)
             note = f"morph={n_objects}"
-        elif step == "score":
-            if not run.embeddings.exists():
-                raise PipelineError("ejecuta antes embed")
+        elif step == "classify":
+            if not run.cutouts.exists():
+                raise PipelineError("ejecuta antes cutout")
             current = read_objects(run)
-            scored = score_all(current, np.load(run.embeddings), cfg)
-            # Labels written from the app live in the run.  They are added to
-            # the configured reference rather than replacing it: one review
-            # click must not throw away a curated set (p_star needs at least
-            # two stars and two galaxies to say anything at all).
-            sources = []
-            configured = cfg["star"].get("reference")
-            if configured:
-                sources.append(Path(configured))
-            local_labels = run.root / "labels.csv"
-            if local_labels.exists():
-                sources.append(local_labels)
-            labels = (
-                pd.concat([load_reference(path) for path in sources], ignore_index=True)
-                if sources
-                else None
-            )
-            stars = 0.0
-            if labels is not None and not labels.empty:
-                p_star = star_probability(
-                    scored,
-                    np.load(run.embeddings),
-                    labels,
-                    k=int(cfg["star"]["k"]),
-                    tau=float(cfg["star"]["tau"]),
+            with tempfile.TemporaryDirectory(prefix=".classify-", dir=run.root) as temp:
+                root = Path(temp)
+                staged = replace(run, root=root, embeddings=root / "embeddings.npy")
+                classified = classify_all(staged, cfg)
+                scored = current.drop(columns=["score"]).merge(
+                    classified[["oid", "score"]], on="oid", how="left", validate="one_to_one"
                 )
-                scored = attach_p_star(scored, p_star)
-                stars = float(np.mean(p_star))
-            scored = add_group_scores(scored)
-            scored = attach_interest(scored, cfg)
-            if labels is not None and not labels.empty and bool(cfg["star"].get("penalty")):
-                scored = rerank_evidence(
-                    scored,
-                    alpha=float(cfg["star"].get("alpha", 0.5)),
-                    min_rank=int(cfg["star"].get("rerank_from", 51)),
-                )
-            write_objects(scored, run)
+                scored = add_group_scores(scored)
+                write_objects(scored, replace(staged, objects=root / "objects.parquet"))
+                (run.root / "morphology.parquet").unlink(missing_ok=True)
+                (root / "objects.parquet").replace(run.objects)
+                staged.embeddings.replace(run.embeddings)
+                (root / "morphology.parquet").replace(run.root / "morphology.parquet")
             n_objects = len(scored)
-            note = (
-                f"scored={n_objects} top_group_score={scored['group_score'].max():.3f} "
-                f"mean_p_star={stars:.3f}"
-            )
+            note = f"classified={n_objects}"
         else:  # pragma: no cover - STEPS is closed
             raise PipelineError(f"paso no implementado: {step}")
         _log(run, step, perf_counter() - started, n_objects, note)
