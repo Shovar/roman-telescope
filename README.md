@@ -1,171 +1,61 @@
-# Roman telescope - findings
+# Roman Telescope - Findings
 
-Prototipo local para detectar objetos y explorar estructuras galácticas en imágenes
-astronómicas. Procesa una imagen por tiles y clasifica cada recorte con Zoobot. Incluye
-una app Streamlit para explorar las clasificaciones y consultar el catálogo en lenguaje
-natural con un LLM intercambiable (cualquier servidor compatible con OpenAI, por ejemplo
-Ollama, o el CLI de OpenCode).
+Local prototype for detecting objects and exploring galactic structures in astronomical images. Processes an image by tiles and classifies each cutout with Zoobot. Includes a Streamlit app to browse classifications and query the catalog in natural language with a swappable LLM (any OpenAI-compatible server, e.g., Ollama, or the OpenCode CLI).
 
-Es un prototipo personal, no un producto: no hay API ni multiusuario, y todo el estado vive
-en ficheros dentro de `runs/`.
+This is a personal prototype, not a product: no API, no multi-user support, and all state lives in files inside `runs/`.
 
-## Cómo funciona
+## How It Works
 
-El pipeline son nueve pasos, en este orden:
+The pipeline consists of nine sequential steps:
 
-1. **ingest**: lee la imagen (PNG, TIFF o FITS) a su precisión nativa y genera tiles con
-   solape.
-2. **detect**: detecta fuentes con SEP sobre la luminancia, con una segunda pasada para
-   objetos de bajo brillo superficial y descarte de artefactos de borde y zonas sin datos.
-3. **dedupe / filter**: fusiona detecciones duplicadas y descarta estrellas, rayas de
-   difracción y objetos en el borde; los saturados se marcan, no se borran.
-4. **ids / group**: asigna identificadores estables y agrupa fragmentos del mismo objeto
-   por contención.
-5. **cutout / morph**: crea recortes y mide concentración, asimetría, suavidad, color y
-   elipticidad.
-6. **classify**: usa Zoobot Euclid preentrenado para estimar características
-   morfológicas. El mismo encoder proporciona vectores para buscar objetos parecidos.
+1. **ingest** — reads the image (PNG, TIFF, or FITS) at native precision and generates overlapping tiles.
+2. **detect** — detects sources with SEP on luminance, with a second pass for low-surface-brightness objects and rejection of edge artifacts and no-data zones.
+3. **dedupe / filter** — merges duplicate detections and discards stars, diffraction spikes, and edge objects; saturated objects are flagged, not removed.
+4. **ids / group** — assigns stable identifiers and groups fragments of the same object by containment.
+5. **cutout / morph** — creates cutouts and measures concentration, asymmetry, smoothness, color, and ellipticity.
+6. **classify** — uses the pre-trained Zoobot Euclid model to estimate morphological features. The same encoder provides vectors for finding similar objects.
 
-La app muestra el ranking, el detalle y el visor de cada objeto, exporta el resultado a
-CSV y permite búsquedas en lenguaje natural que se traducen a filtros validados contra un
-esquema. Si el modelo no responde o la pregunta no encaja, hay filtros manuales en la
-barra lateral y un pequeño conjunto de reglas como respaldo.
+The app displays rankings, object details, and a viewer for each object, exports results to CSV, and enables natural-language searches that translate to validated filters against a schema. If the model fails or the query doesn't fit, manual filters in the sidebar and a small fallback rule set are available.
 
-Los pasos individuales se pueden repetir con `--steps` (por ejemplo
-`--steps cutout,morph,classify`), lo que reutiliza los recortes de una ejecución anterior.
+Individual steps can be re-run with `--steps` (e.g., `--steps cutout,morph,classify`), reusing cutouts from a previous run.
 
-## Qué significan las clasificaciones
+## What the Classifications Mean
 
-La vista ordena por la confianza de la respuesta principal o, al elegir una
-característica, por su probabilidad conjunta. Las preguntas dependientes se multiplican
-por las probabilidades de sus respuestas precursoras; no se deben comparar directamente
-las probabilidades de preguntas distintas. Son estimaciones de fracciones de voto, no
-certezas ni una validación para Roman. Zoobot solo clasifica lo que detecta el pipeline;
-no recupera galaxias omitidas. El modelo no incluye una clase de anillos.
+The view sorts by the confidence of the top answer or, when selecting a feature, by its joint probability. Dependent questions multiply by their precursor response probabilities; probabilities across different questions should not be compared directly. They are vote-fraction estimates, not certainties or a validation for Roman. Zoobot only classifies what the pipeline detects; it does not recover missed galaxies. The model does not include a ring class.
 
-El checkpoint se descarga de Hugging Face en la primera ejecución y se comprueba su
-SHA-256. Se usa RGB a 224×224 y valores entre 0 y 1; no se ha podido confirmar que
-ese sea exactamente el preprocesado utilizado para entrenar este checkpoint. La ficha
-del checkpoint no especifica licencia: compruébala antes de redistribuir los pesos.
-Las ejecuciones antiguas se conservan sin cambios y requieren una ejecución nueva
-para clasificarlas con Zoobot.
+The checkpoint downloads from Hugging Face on first run and is verified via SHA-256. RGB at 224×224 with values in [0, 1] is used; it has not been confirmed this exactly matches the training preprocessing. The checkpoint does not specify a license—verify before redistributing weights. Old runs are preserved unchanged and require a fresh run to classify with Zoobot.
 
-## Requisitos
+## Architecture
 
-- macOS o Linux con Python 3.11+
-- [uv](https://docs.astral.sh/uv/)
-- Para el LLM (opcional): un servidor compatible con OpenAI (por ejemplo Ollama en
-  `http://localhost:11434/v1`) o el CLI de `opencode` en el `PATH`
-
-`torch` y `zoobot` se instalan desde `uv sync`; la primera clasificación descarga el
-checkpoint de Zoobot y tarda bastante más que las siguientes.
-
-## Instalación
-
-```bash
-uv sync
+```
+app.py               Streamlit interface
+src/rarezas/         pipeline, detection, morphology, Zoobot, LLM, and CLI
+src/rarezas/llm/     providers, filter schema, queries, and evaluation
+config/              configuration, vocabulary, and query corpus
+docs/reviews/        manual ranking reviews and labeling sheets
+docs/superpowers/    design and development plan
+scripts/             launchers and utilities
+tests/               unit and integration tests
 ```
 
-## Uso
+`data/`, `runs/`, `cache/`, and `results/` are not versioned: they contain local images, runs, and results.
 
-Procesar una imagen:
+## Run Contents
 
-```bash
-uv run rarezas run --image ruta/a/imagen.png --run-id mi-ejecucion
+Each folder in `runs/` contains:
+
+```
+config.yaml          effective config, image size and sha256
+tiles.parquet        tile grid
+objects.parquet      object catalog and measurements
+cutouts/             one PNG per object
+morphology.parquet   Zoobot probabilities
+embeddings.npy       encoder vectors, in morphology.parquet order
+preview.png          reduced preview for the app
+run.log              one line per step, with time and memory
+labels.csv           review labels (if any)
 ```
 
-Opciones útiles de `run`:
+## Status
 
-- `--steps ingest,detect,...` repite solo esos pasos de una ejecución existente.
-- `--crop x0,y0,w,h` procesa un recorte; el recorte se conserva al reutilizar el run.
-- `--runs-dir ruta` escribe las ejecuciones fuera de `runs/`.
-- `--config ruta.yaml` sobrescribe la configuración por defecto.
-
-Generar una hoja de contactos del top 50:
-
-```bash
-uv run rarezas report --run mi-ejecucion --top 50
-```
-
-Evaluar el corpus de consultas en lenguaje natural contra un modelo:
-
-```bash
-uv run rarezas eval --run mi-ejecucion --dry-run   # cuenta las llamadas previstas
-uv run rarezas eval --run mi-ejecucion --provider openai_compat --model llama3.2:3b
-```
-
-Con `--explanations` evalúa en su lugar las explicaciones de objetos. Los resultados se
-escriben en `results/`.
-
-Abrir la aplicación:
-
-```bash
-uv run streamlit run app.py
-```
-
-O usa el lanzador de macOS, que pide una imagen, la procesa y abre la app:
-
-```bash
-./scripts/probar-app.command
-```
-
-Para revisar y etiquetar a mano un tramo del ranking hay una hoja HTML autocontenida:
-
-```bash
-uv run python scripts/make_label_sheet.py --run runs/mi-ejecucion \
-    --rank-from 51 --rank-to 300 --sample 150
-```
-
-Las etiquetas que se guardan desde la app van a `runs/<id>/labels.csv` y se pueden
-comparar con el ranking mediante `python -m rarezas.regression --run runs/<id>`.
-
-El proveedor y el modelo del LLM se eligen en la propia app. La configuración por defecto
-está en `config/default.yaml`; el vocabulario y los presets de consulta viven en
-`config/vocab.yaml` y `config/queries.yaml`.
-
-## Contenido de una ejecución
-
-Cada carpeta de `runs/` contiene:
-
-```text
-config.yaml         configuración efectiva, tamaño y sha256 de la imagen
-tiles.parquet       rejilla de tiles
-objects.parquet     catálogo de objetos y sus medidas
-cutouts/            un PNG por objeto
-morphology.parquet  probabilidades Zoobot
-embeddings.npy      vectores del encoder, en el orden de morphology.parquet
-preview.png         vista reducida para la app
-run.log             una línea por paso, con tiempo y memoria
-labels.csv          etiquetas de revisión (si las hay)
-```
-
-## Tests
-
-```bash
-uv run pytest
-```
-
-Los tests marcados como `slow` hacen integración real y se pueden omitir con
-`uv run pytest -m "not slow"`.
-
-## Estructura
-
-```text
-app.py               interfaz Streamlit
-src/rarezas/         pipeline, detección, morfología, Zoobot, LLM y CLI
-src/rarezas/llm/     proveedores, esquema de filtros, consultas y evaluación
-config/              configuración, vocabulario y corpus de consultas
-docs/reviews/        revisión manual del ranking y hojas de etiquetado
-docs/superpowers/    diseño y plan de desarrollo
-scripts/             lanzador y utilidades
-tests/               tests unitarios y de integración
-```
-
-`data/`, `runs/`, `cache/` y `results/` no se versionan: contienen imágenes, ejecuciones y
-resultados locales.
-
-## Estado
-
-Las revisiones históricas en `docs/` describen el sistema anterior de rareza y no
-constituyen una evaluación de Zoobot. Para medir su precisión hacen falta etiquetas
-independientes y representativas.
+Historical reviews in `docs/` describe the previous rarity system and do not constitute a Zoobot evaluation. Measuring its accuracy requires independent, representative labels.
