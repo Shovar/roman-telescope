@@ -9,6 +9,8 @@ from .base import FilterError
 
 _COLUMNS = {
     "score_min": "score",
+    "p_star_min": "p_star",
+    "p_star_max": "p_star",
     "ellipticity_min": "ellipticity",
     "ellipticity_max": "ellipticity",
     "C_min": "C",
@@ -47,6 +49,10 @@ def execute(
             continue
         if column not in frame.columns:
             raise FilterError(f"objects no tiene la columna {column}")
+        if column == "p_star" and frame[column].isna().all():
+            raise FilterError(
+                "esta ejecución no tiene p_star; configura star.reference y reejecuta"
+            )
         value = filt[field]
         if field.endswith("_min"):
             mask &= frame[column].to_numpy() >= value
@@ -60,7 +66,7 @@ def execute(
         colors = np.where(
             frame["color_index"].to_numpy() > threshold,
             "rojo",
-            np.where(frame["color_index"].to_numpy() < -threshold, "azul", ""),
+            np.where(frame["color_index"].to_numpy() < -threshold, "azul", "blanco"),
         )
         mask &= colors == filt["color"]
 
@@ -80,7 +86,7 @@ def execute(
 
     if "similar_to" in filt:
         similar_to = int(filt["similar_to"])
-        if len(embeddings) != len(frame):
+        if embeddings is None or len(embeddings) != len(frame):
             raise FilterError("los embeddings no están alineados con los objetos")
         positions = np.flatnonzero(frame["oid"].to_numpy() == similar_to)
         if positions.size == 0:
@@ -89,16 +95,17 @@ def execute(
         frame["distance"] = _cosine_distances(embeddings, target, similar_to)
         mask &= frame["oid"].to_numpy() != similar_to
 
-    if "order_by" in filt:
+    if "similar_to" in filt:
+        # Nearest first: a redundant order_by must not reorder by score.
+        frame = frame[mask].sort_values(
+            ["distance", "oid"], ascending=[True, True], kind="mergesort"
+        )
+    elif "order_by" in filt:
         order_by = filt["order_by"]
         if order_by not in _ORDER_COLUMNS:
             raise FilterError(f"order_by no permitido: {order_by}")
         frame = frame[mask].sort_values(
             [order_by, "oid"], ascending=[False, True], kind="mergesort"
-        )
-    elif "similar_to" in filt:
-        frame = frame[mask].sort_values(
-            ["distance", "oid"], ascending=[True, True], kind="mergesort"
         )
     else:
         frame = frame[mask].sort_values("oid", kind="mergesort")

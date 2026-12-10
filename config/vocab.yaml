@@ -1,3 +1,6 @@
+estrella:       {p_star_min: 0.80}
+galaxia:        {p_star_max: 0.80}
+redonda:        {ellipticity_max: 0.20}
 alargada:       {ellipticity_min: 0.45}
 muy_alargada:   {ellipticity_min: 0.60}
 asimetrica:     {A_min: 0.60}

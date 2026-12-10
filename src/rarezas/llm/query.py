@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,22 @@ class QueryResult:
     rows: pd.DataFrame
     attempts: int
     clarify: str | None
+
+
+# Any of these words already gives the model something concrete to filter, so
+# asking for clarification instead is a wrong answer and deserves the retry.
+_CONCRETE_CUE = re.compile(
+    r"\b(rojo|roja|rojos|rojas|azul|azules|blanco|blanca|blancos|blancas|"
+    r"neutro|neutra|alargad[oa]s?|redond[oa]s?|asim[eé]tric[oa]s?|"
+    r"compact[oa]s?|difus[oa]s?|suave[s]?|eliptic[oa]s?|espirales?|"
+    r"irregular(es)?|izquierd[ao]|derech[oa]|arriba|abajo|esquina|mitad|"
+    r"centro|regi[oó]n|parecid[oa]s?|similares?|puntuaci[oó]n|score)\b|\d",
+    re.IGNORECASE,
+)
+
+
+def _has_concrete_cue(text: str) -> bool:
+    return bool(_CONCRETE_CUE.search(text))
 
 
 def _retry_user(text: str, error: str) -> str:
@@ -49,6 +66,11 @@ def answer(
         try:
             raw = provider.generate_structured(QUERY_SYSTEM, user, FILTER_SCHEMA)
             filt = parse_filter(raw, vocab)
+            if "clarify" in filt and _has_concrete_cue(text):
+                raise FilterError(
+                    "la consulta menciona una forma, color, zona, número o "
+                    "referencia; traduce eso a filtros en vez de pedir aclaración"
+                )
             rows = None if "clarify" in filt else execute(
                 filt, objects, embeddings, cfg
             )

@@ -23,6 +23,59 @@ def test_vocab_is_resolved_and_accent_insensitive():
         parse_filter({"A_min": "vocab:alargada"}, VOCAB)  # la palabra no define A
 
 
+def test_color_blanco_and_neutro_are_the_same_filter():
+    assert parse_filter({"color": "blanco"}, VOCAB) == {"color": "blanco"}
+    assert parse_filter({"color": "Neutro"}, VOCAB) == {"color": "blanco"}
+    with pytest.raises(FilterError):
+        parse_filter({"color": "verde"}, VOCAB)
+
+
+def test_execute_color_blanco_is_the_neutral_band(
+    objects_fixture, embeddings_fixture, cfg_fixture
+):
+    objects = objects_fixture.copy()
+    objects.loc[0, "color_index"] = 0.5
+    objects.loc[1, "color_index"] = -0.5
+    objects.loc[2, "color_index"] = 0.0
+    out = execute(
+        parse_filter({"color": "blanco", "limit": 100}, VOCAB),
+        objects,
+        embeddings_fixture,
+        cfg_fixture,
+    )
+    assert list(out["oid"]) == [2]
+
+
+def test_tipo_and_forma_expand_to_measured_filters():
+    assert parse_filter({"tipo": "estrella"}, VOCAB) == {"p_star_min": 0.80}
+    assert parse_filter({"tipo": "galaxia"}, VOCAB) == {"p_star_max": 0.80}
+    assert parse_filter({"forma": "alargada"}, VOCAB) == {"ellipticity_min": 0.45}
+    assert parse_filter({"forma": "redonda"}, VOCAB) == {"ellipticity_max": 0.20}
+    with pytest.raises(FilterError):
+        parse_filter({"tipo": "cometa"}, VOCAB)
+    with pytest.raises(FilterError, match="forma"):
+        parse_filter({"forma": "espiral"}, VOCAB)
+
+
+def test_presets_keep_the_stricter_explicit_bound():
+    assert parse_filter(
+        {"forma": "alargada", "ellipticity_min": 0.60}, VOCAB
+    )["ellipticity_min"] == 0.60
+    assert parse_filter(
+        {"forma": "alargada", "ellipticity_min": 0.30}, VOCAB
+    )["ellipticity_min"] == 0.45
+    assert parse_filter({"forma": "muy alargada"}, VOCAB)[
+        "ellipticity_min"
+    ] == 0.60
+
+
+def test_clarify_mixed_with_filters_keeps_the_filters():
+    filt = parse_filter(
+        {"limit": 5, "color": "blanco", "clarify": "¿Qué buscas?"}, VOCAB
+    )
+    assert filt == {"limit": 5, "color": "blanco"}
+
+
 def test_bounds_range_and_clarify():
     for bad in (
         {"limit": 0},
@@ -50,6 +103,49 @@ def test_execute_filters_and_orders(objects_fixture, embeddings_fixture, cfg_fix
     assert (out.x < cfg_fixture["image"]["width"] / 2 + 1).all()
 
 
+def test_execute_tipo_uses_p_star(objects_fixture, embeddings_fixture, cfg_fixture):
+    objects = objects_fixture.assign(
+        p_star=[0.9 if index % 2 else 0.1 for index in range(len(objects_fixture))]
+    )
+    stars = execute(
+        parse_filter({"tipo": "estrella", "limit": 100}, VOCAB),
+        objects,
+        embeddings_fixture,
+        cfg_fixture,
+    )
+    galaxies = execute(
+        parse_filter({"tipo": "galaxia", "limit": 100}, VOCAB),
+        objects,
+        embeddings_fixture,
+        cfg_fixture,
+    )
+    assert len(stars) == 30 and (stars["p_star"] >= 0.80).all()
+    assert len(galaxies) == 30 and (galaxies["p_star"] <= 0.80).all()
+
+
+def test_execute_explains_missing_p_star(
+    objects_fixture, embeddings_fixture, cfg_fixture
+):
+    with pytest.raises(FilterError, match="p_star"):
+        execute(
+            parse_filter({"tipo": "galaxia"}, VOCAB),
+            objects_fixture,
+            embeddings_fixture,
+            cfg_fixture,
+        )
+
+
+def test_similar_to_overrides_order_by(objects_fixture, embeddings_fixture, cfg_fixture):
+    target = 5
+    filt = parse_filter(
+        {"similar_to": target, "order_by": "score", "limit": 10}, VOCAB
+    )
+    assert filt == {"similar_to": target, "limit": 10}
+    assert describe(filt) == f"los 10 objetos más parecidos al objeto {target}"
+    out = execute(filt, objects_fixture, embeddings_fixture, cfg_fixture)
+    assert out["distance"].is_monotonic_increasing
+
+
 def test_similar_to_recomputes_beyond_stored_neighbors(
     objects_fixture, embeddings_fixture, cfg_fixture
 ):
@@ -60,6 +156,16 @@ def test_similar_to_recomputes_beyond_stored_neighbors(
         cfg_fixture,
     )
     assert len(out) == 20 and int(objects_fixture.oid.iloc[0]) not in set(out.oid)
+
+
+def test_similar_to_reports_missing_embeddings(objects_fixture, cfg_fixture):
+    with pytest.raises(FilterError, match="embeddings"):
+        execute({"similar_to": 0}, objects_fixture, None, cfg_fixture)
+
+
+def test_describe_names_the_star_probability():
+    f = parse_filter({"tipo": "estrella", "limit": 10}, VOCAB)
+    assert describe(f) == "las 10 más raras con probabilidad de estrella ≥ 0,8"
 
 
 def test_describe_is_deterministic():

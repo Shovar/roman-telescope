@@ -8,12 +8,27 @@ import unicodedata
 from .base import FilterError
 
 ORDER_BY_VALUES = ("score", "ellipticity", "area")
-COLOR_VALUES = ("rojo", "azul")
+COLOR_VALUES = ("rojo", "azul", "blanco")
+COLOR_ALIASES = {value: value for value in COLOR_VALUES} | {"neutro": "blanco"}
+TIPO_VALUES = ("galaxia", "estrella")
+FORMA_VALUES = (
+    "redonda",
+    "alargada",
+    "muy_alargada",
+    "asimetrica",
+    "compacta",
+    "difusa",
+    "suave",
+)
 
 WHITELIST = (
     "order_by",
     "limit",
+    "tipo",
+    "forma",
     "score_min",
+    "p_star_min",
+    "p_star_max",
     "ellipticity_min",
     "ellipticity_max",
     "C_min",
@@ -31,6 +46,8 @@ WHITELIST = (
 # Numeric fields: name -> (minimum, maximum).  None means unbounded.
 NUMERIC_FIELDS: dict[str, tuple[float | None, float | None]] = {
     "score_min": (0.0, 1.0),
+    "p_star_min": (0.0, 1.0),
+    "p_star_max": (0.0, 1.0),
     "ellipticity_min": (0.0, 1.0),
     "ellipticity_max": (0.0, 1.0),
     "C_min": (0.0, None),
@@ -80,7 +97,22 @@ FILTER_SCHEMA: dict = {
             "maximum": 200,
             "description": "Número de objetos a devolver.",
         },
+        "tipo": {
+            "type": "string",
+            "enum": list(TIPO_VALUES),
+            "description": (
+                "Estrella (p_star alta) o galaxia (p_star baja); no hay "
+                "clasificación morfológica."
+            ),
+        },
+        "forma": {
+            "type": "string",
+            "enum": list(FORMA_VALUES),
+            "description": "Forma medida sobre la imagen, no una clase morfológica.",
+        },
         "score_min": _range_schema("score_min"),
+        "p_star_min": _range_schema("p_star_min"),
+        "p_star_max": _range_schema("p_star_max"),
         "ellipticity_min": _range_schema("ellipticity_min"),
         "ellipticity_max": _range_schema("ellipticity_max"),
         "C_min": _range_schema("C_min"),
@@ -92,7 +124,9 @@ FILTER_SCHEMA: dict = {
         "color": {
             "type": "string",
             "enum": list(COLOR_VALUES),
-            "description": "Tono dominante del objeto.",
+            "description": (
+                "Tono dominante: rojo, azul o blanco (sin tinte rojo ni azul)."
+            ),
         },
         "region": {
             "type": "object",
@@ -112,7 +146,10 @@ FILTER_SCHEMA: dict = {
             },
             "required": ["x", "y"],
             "additionalProperties": False,
-            "description": "Fracciones del ancho y alto de la imagen.",
+            "description": (
+                "Fracciones del ancho y alto; x=0 izquierda, y=0 arriba. "
+                "La esquina inferior derecha es x [0.5, 1], y [0.5, 1]."
+            ),
         },
         "similar_to": {
             "type": "integer",
@@ -122,7 +159,10 @@ FILTER_SCHEMA: dict = {
         "clarify": {
             "type": "string",
             "minLength": 1,
-            "description": "Pregunta al usuario cuando la consulta es ambigua.",
+            "description": (
+                "Pregunta al usuario, sola y sin otros campos, solo cuando la "
+                "consulta no menciona forma, color, zona, número ni referencia."
+            ),
         },
     },
     "additionalProperties": False,
@@ -131,6 +171,8 @@ FILTER_SCHEMA: dict = {
 # Field order used by describe(); mirrors FILTER_SCHEMA.properties.
 _DESCRIBE_ORDER = (
     "score_min",
+    "p_star_min",
+    "p_star_max",
     "ellipticity_min",
     "ellipticity_max",
     "C_min",
@@ -146,6 +188,7 @@ _DESCRIBE_ORDER = (
 
 _LABELS = {
     "score": "score",
+    "p_star": "probabilidad de estrella",
     "ellipticity": "elipticidad",
     "C": "C",
     "A": "A",
@@ -172,6 +215,27 @@ def _resolve_vocab(field: str, value: str, index: dict[str, dict]) -> float:
     if field not in entry:
         raise FilterError(f"la palabra «{word}» no define el campo {field}")
     return entry[field]
+
+
+def _preset(
+    field: str, value, allowed: tuple[str, ...], index: dict[str, dict]
+) -> dict[str, float]:
+    """Expand a named preset such as ``forma: alargada`` into numeric bounds."""
+    if not isinstance(value, str):
+        raise FilterError(f"{field} debe ser un texto")
+    word = canon_word(value)
+    if word not in allowed:
+        raise FilterError(f"{field} debe ser uno de {', '.join(allowed)}")
+    entry = index.get(word)
+    if entry is None:
+        raise FilterError(f"la palabra «{value}» no existe en el vocabulario")
+    fields: dict[str, float] = {}
+    for name, number in entry.items():
+        if name in NUMERIC_FIELDS:
+            fields[name] = _number(name, number, index)
+    if not fields:
+        raise FilterError(f"la palabra «{value}» no define ninguna medida")
+    return fields
 
 
 def _number(field: str, value, vocab_index: dict[str, dict]) -> float:
@@ -242,12 +306,15 @@ def parse_filter(raw: dict, vocab: dict) -> dict:
         question = raw["clarify"]
         if not isinstance(question, str) or not question.strip():
             raise FilterError("clarify debe ser una pregunta")
-        return {"clarify": question.strip()}
+        # A question mixed with real filters is noise: the filters are usable,
+        # so keep them instead of discarding the whole interpretation.
+        if set(raw) == {"clarify"}:
+            return {"clarify": question.strip()}
 
     vocab_index = _vocab_index(vocab)
     resolved: dict = {}
     for field in WHITELIST:
-        if field == "clarify" or field not in raw:
+        if field in ("clarify", "tipo", "forma") or field not in raw:
             continue
         value = raw[field]
         if field in NUMERIC_FIELDS:
@@ -266,15 +333,34 @@ def parse_filter(raw: dict, vocab: dict) -> dict:
                 )
             resolved[field] = value
         elif field == "color":
-            if value not in COLOR_VALUES:
+            if not isinstance(value, str) or canon_word(value) not in COLOR_ALIASES:
                 raise FilterError(
                     f"color debe ser uno de {', '.join(COLOR_VALUES)}"
                 )
-            resolved[field] = value
+            resolved[field] = COLOR_ALIASES[canon_word(value)]
         elif field == "region":
             resolved[field] = _region(value)
 
-    for family in ("ellipticity", "C", "A", "S"):
+    # similar_to defines its own order; a model-added order_by would reorder
+    # the result by score and hide the nearest neighbours.
+    if "similar_to" in resolved:
+        resolved.pop("order_by", None)
+
+    for field, allowed in (("tipo", TIPO_VALUES), ("forma", FORMA_VALUES)):
+        if field not in raw:
+            continue
+        for name, number in _preset(
+            field, raw[field], allowed, vocab_index
+        ).items():
+            current = resolved.get(name)
+            if current is None:
+                resolved[name] = number
+            elif name.endswith("_min"):
+                resolved[name] = max(current, number)
+            else:
+                resolved[name] = min(current, number)
+
+    for family in ("ellipticity", "C", "A", "S", "p_star"):
         low = resolved.get(f"{family}_min")
         high = resolved.get(f"{family}_max")
         if low is not None and high is not None and low > high:
@@ -290,7 +376,11 @@ def describe(filt: dict) -> str:
     """Deterministic Spanish sentence for the resolved filter."""
     order_by = filt.get("order_by", "score")
     limit = filt.get("limit")
-    if order_by == "score":
+    target = filt.get("similar_to")
+    if target is not None:
+        base = f"los {limit} objetos más parecidos" if limit else "los objetos más parecidos"
+        base += f" al objeto {target}"
+    elif order_by == "score":
         base = f"las {limit} más raras" if limit else "las más raras"
     else:
         base = f"los {limit} objetos" if limit else "los objetos"
@@ -298,7 +388,7 @@ def describe(filt: dict) -> str:
     conditions: list[str] = []
     if "score_min" in filt:
         conditions.append(f"score ≥ {_fmt(filt['score_min'])}")
-    for family in ("ellipticity", "C", "A", "S"):
+    for family in ("ellipticity", "C", "A", "S", "p_star"):
         low = filt.get(f"{family}_min")
         high = filt.get(f"{family}_max")
         label = _LABELS[family]
@@ -317,8 +407,6 @@ def describe(filt: dict) -> str:
             f"en la región x [{_fmt(x0)}, {_fmt(x1)}] "
             f"y [{_fmt(y0)}, {_fmt(y1)}]"
         )
-    if "similar_to" in filt:
-        conditions.append(f"parecidos al objeto {filt['similar_to']}")
 
     if not conditions:
         return base

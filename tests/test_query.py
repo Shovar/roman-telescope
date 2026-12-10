@@ -64,6 +64,29 @@ def test_clarify_does_not_execute(
     assert res.attempts == 1
 
 
+def test_clarify_is_retried_when_the_query_has_a_concrete_cue(
+    objects_fixture, embeddings_fixture, cfg_fixture, tmp_path
+):
+    provider = FakeProvider(
+        [
+            '{"clarify":"¿Qué color?"}',
+            '{"order_by":"score","limit":5,"color":"rojo"}',
+        ]
+    )
+    res = answer(
+        "objetos rojos",
+        provider,
+        objects_fixture,
+        embeddings_fixture,
+        VOCAB,
+        cfg_fixture,
+        tmp_path,
+    )
+    assert res.attempts == 2
+    assert res.filt == {"order_by": "score", "limit": 5, "color": "rojo"}
+    assert len(res.rows) == 5
+
+
 def test_every_attempt_is_logged(
     objects_fixture, embeddings_fixture, cfg_fixture, tmp_path
 ):
