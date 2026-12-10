@@ -87,10 +87,13 @@ def _psf_fwhm(dets: pd.DataFrame) -> pd.Series:
 
 
 def apply_filters(dets: pd.DataFrame, width: int, height: int, cfg: dict) -> pd.DataFrame:
-    """Drop PSF-like stars, border and saturated objects; cap by flux.
+    """Drop PSF-like stars, border streaks and nearly all-clipped cores.
 
-    Survivors keep flags: 1 = close to the image border, 2 = mildly saturated,
-    4 = merged from several tiles (set by ``dedupe``).
+    Survivors keep flags: 1 = close to the image border, 2 = saturated (the
+    cutout keeps the object; a bright nucleus in a stretched press JPEG hits
+    255 and used to be thrown away), 4 = merged from several tiles.  Only the
+    ``saturation_drop`` fraction (default 1.0, i.e. never) discards a clipped
+    object.
     """
     fc = cfg["filter"]
     if dets.empty:
@@ -121,10 +124,8 @@ def apply_filters(dets: pd.DataFrame, width: int, height: int, cfg: dict) -> pd.
 
     too_close = edge_dist < fc["border_px"]
     flag_border = (edge_dist >= fc["border_px"]) & (edge_dist < fc["flag_border_px"])
-    saturated = out["saturation_frac"].to_numpy() > fc["saturation_drop"]
-    flag_sat = (
-        (out["saturation_frac"].to_numpy() >= fc["saturation_flag"]) & ~saturated
-    )
+    clipped = out["saturation_frac"].to_numpy() > fc["saturation_drop"]
+    flag_sat = out["saturation_frac"].to_numpy() >= fc["saturation_flag"]
 
     out.loc[flag_border, "flags"] |= FLAG_BORDER
     out.loc[flag_sat, "flags"] |= FLAG_SATURATED
@@ -142,7 +143,7 @@ def apply_filters(dets: pd.DataFrame, width: int, height: int, cfg: dict) -> pd.
     else:
         streak = np.zeros(len(out), dtype=bool)
 
-    keep = ~(is_star | too_close | saturated | streak)
+    keep = ~(is_star | too_close | clipped | streak)
     out = out[keep]
     if len(out) > fc["max_objects"]:
         out = _cap(out, int(fc["max_objects"]))

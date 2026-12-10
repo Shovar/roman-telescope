@@ -1,8 +1,8 @@
-# Corpus de evaluación de la Task 19 (20 consultas, mezcla de §7.5).
-# {{top_oid}} lo sustituye load_queries por el oid de mayor score.
+# Corpus de evaluación de consultas morfológicas.
+# {{top_oid}} lo sustituye load_queries por el oid de mayor confianza principal.
 
 - kind: order
-  text: las 10 más raras
+  text: los 10 objetos con mayor confianza principal
   expected: {order_by: score, limit: 10}
 
 - kind: order
@@ -10,19 +10,19 @@
   expected: {order_by: ellipticity, limit: 15}
 
 - kind: score
-  text: las 20 más raras con score al menos 0,9
-  expected: {order_by: score, limit: 20, score_min: 0.9}
+  text: las 20 galaxias con brazos espirales
+  expected: {feature: has-spiral-arms-euclid_yes, limit: 20}
 
 - kind: score
-  text: las 15 más raras por encima de 0,95
-  expected: {order_by: score, limit: 15, score_min: 0.95}
+  text: las 15 con barra fuerte
+  expected: {feature: bar-euclid_strong, limit: 15}
 
 - kind: score
-  text: las 25 más raras con puntuación mayor o igual a 0,85
-  expected: {order_by: score, limit: 25, score_min: 0.85}
+  text: los 25 discos de canto con probabilidad conjunta al menos 0,5
+  expected: {feature: disk-edge-on-euclid_yes, feature_min: 0.5, limit: 25}
 
 - kind: ellipticity
-  text: las 20 más raras con elipticidad entre 0,3 y 0,6
+  text: los 20 objetos con elipticidad entre 0,3 y 0,6
   expected: {order_by: score, limit: 20, ellipticity_min: 0.3, ellipticity_max: 0.6}
 
 - kind: ellipticity
@@ -30,15 +30,15 @@
   expected: {order_by: score, limit: 10, ellipticity_max: 0.2}
 
 - kind: multi
-  text: las 20 más raras compactas y suaves
+  text: las 20 fuentes compactas y suaves
   expected: {order_by: score, limit: 20, C_min: 1.6, S_max: 0.2}
 
 - kind: multi
-  text: las 15 más raras asimétricas con score alto
+  text: las 15 fuentes asimétricas con confianza principal superior a 0,9
   expected: {order_by: score, limit: 15, A_min: 0.6, score_min: 0.9}
 
 - kind: vocab
-  text: las 20 galaxias alargadas
+  text: las 20 fuentes alargadas
   expected: {order_by: score, limit: 20, ellipticity_min: "vocab:alargada"}
 
 - kind: vocab
@@ -54,7 +54,7 @@
   expected: {order_by: score, limit: 15, C_min: "vocab:compacta", S_max: "vocab:suave"}
 
 - kind: region
-  text: las 20 más raras alargadas en la mitad izquierda
+  text: las 20 fuentes alargadas en la mitad izquierda
   expected: {order_by: score, limit: 20, region: {x: [0, 0.5], y: [0, 1]}, ellipticity_min: "vocab:alargada"}
 
 - kind: region
@@ -70,11 +70,11 @@
   expected: {similar_to: "{{top_oid}}", limit: 15}
 
 - kind: color
-  text: los 20 objetos rojos más raros
+  text: los 20 objetos rojos
   expected: {order_by: score, limit: 20, color: rojo}
 
 - kind: clarify
-  text: busca algo raro
+  text: encuentra galaxias con anillos
   expected: {clarify: true}
 
 - kind: clarify

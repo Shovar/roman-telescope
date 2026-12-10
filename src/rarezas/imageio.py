@@ -79,7 +79,7 @@ def _load_fits(path: Path) -> tuple[np.ndarray, np.dtype]:
                 data = np.asarray(hdu.data)
                 break
         if data is None:
-            raise ValueError(f"{path} no contiene datos en ninguna extensión")
+            raise ValueError(f"{path} contains no data in any extension")
     return data, np.dtype(data.dtype)
 
 

@@ -23,28 +23,30 @@ from rarezas.llm.execute import execute
 from rarezas.llm.query import QueryResult, answer
 from rarezas.llm.registry import make_provider
 from rarezas.llm.schema import ORDER_BY_VALUES, describe, parse_filter
-from rarezas.tables import SchemaError, read_objects
+from rarezas.tables import SchemaError
+from rarezas.zoobot import FEATURES, load_embeddings, read_classified_objects
 
 REPO = Path(__file__).resolve().parent
 RUNS_DIR = REPO / "runs"
 PROVIDERS = ("openai_compat", "opencode")
 LABEL_CHOICES = (
-    ("interesante", "Interesante"),
-    ("estrella", "Estrella"),
-    ("ruido", "Ruido"),
-    ("duplicado", "Duplicado"),
+    ("interesante", "Interesting"),
+    ("estrella", "Star"),
+    ("ruido", "Noise"),
+    ("duplicado", "Duplicate"),
 )
 COLOR_THRESHOLD = 0.05
+COLOR_CHOICES = {"Any": None, "Red": "rojo", "Blue": "azul", "White": "blanco"}
 
-TIPO_CHOICES = {"Galaxia": "galaxia", "Estrella": "estrella"}
+TIPO_CHOICES = {"Galaxy": "galaxia", "Star": "estrella"}
 FORMA_CHOICES = {
-    "Redonda": "redonda",
-    "Alargada": "alargada",
-    "Muy alargada": "muy_alargada",
-    "Asimétrica": "asimetrica",
-    "Compacta": "compacta",
-    "Difusa": "difusa",
-    "Suave": "suave",
+    "Round": "redonda",
+    "Elongated": "alargada",
+    "Very elongated": "muy_alargada",
+    "Asymmetric": "asimetrica",
+    "Compact": "compacta",
+    "Diffuse": "difusa",
+    "Smooth": "suave",
 }
 
 
@@ -57,7 +59,10 @@ def _mtime(path) -> float:
 
 def _stamp(run) -> str:
     """Cache key from the files a view depends on, not just the run id."""
-    parts = [_mtime(run.objects), _mtime(run.config), _mtime(run.preview)]
+    parts = [
+        _mtime(run.objects), _mtime(run.config), _mtime(run.preview),
+        _mtime(run.root / "morphology.parquet"),
+    ]
     try:
         saved = yaml.safe_load(Path(run.config).read_text()) or {}
         source = saved.get("image", {}).get("path")
@@ -94,7 +99,7 @@ def marker_radius(area: float, area_max: float | None = None) -> int:
 
 @st.cache_data(show_spinner=False)
 def _load_objects_cached(root: str, stamp: str) -> pd.DataFrame:
-    return read_objects(load_run(Path(root)))
+    return read_classified_objects(load_run(Path(root)))
 
 
 def load_objects(run) -> pd.DataFrame:
@@ -136,21 +141,10 @@ def save_label(run, row, label: str) -> Path:
 
 
 def _presentation_order(rows: pd.DataFrame) -> pd.DataFrame:
-    """Default order: the gated re-rank when it exists, else the score order."""
-    if "display_rank" in rows.columns and len(rows) and bool((rows["display_rank"] > 0).all()):
-        return rows.sort_values(["display_rank", "oid"], kind="mergesort")
+    """Order by the confidence of the primary morphology response."""
     if "score" in rows.columns and len(rows):
         return rows.sort_values(["score", "oid"], ascending=[False, True], kind="mergesort")
     return rows
-
-
-def _order_view(rows: pd.DataFrame, mode: str) -> pd.DataFrame:
-    """Browse order: visual interest when the run has it, else rarity."""
-    if mode == "Interés" and "interest" in rows.columns and rows["interest"].notna().any():
-        return rows.sort_values(
-            ["interest", "oid"], ascending=[False, True], kind="mergesort"
-        )
-    return _presentation_order(rows)
 
 
 @st.cache_data(show_spinner=False)
@@ -169,7 +163,7 @@ def _detail_image_cached(root: str, oid: int, stamp: str) -> tuple[Image.Image, 
     objects = load_objects(run)
     selected = objects[objects["oid"] == int(oid)]
     if selected.empty:
-        raise KeyError(f"no existe el objeto {oid}")
+        raise KeyError(f"object {oid} does not exist")
     row = selected.iloc[0]
     _, _, path = _image_meta(root, stamp)
     saved = yaml.safe_load(Path(run.config).read_text()) or {}
@@ -188,7 +182,7 @@ def _detail_image_cached(root: str, oid: int, stamp: str) -> tuple[Image.Image, 
     if cutout.exists():
         with Image.open(cutout) as img:
             return img.convert("RGB"), False
-    raise FileNotFoundError(f"no hay imagen para el objeto {oid}")
+    raise FileNotFoundError(f"no image available for object {oid}")
 
 
 def detail_image(run, oid: int) -> tuple[Image.Image, bool]:
@@ -222,7 +216,7 @@ def _annotated_preview_cached(
     saved = yaml.safe_load(Path(run.config).read_text()) or {}
     if original:
         if not path or not Path(path).exists():
-            raise FileNotFoundError("La imagen original ya no está disponible.")
+            raise FileNotFoundError("The original image is no longer available.")
         crop = saved.get("image", {}).get("crop")
         image = load_rgb(Path(path), tuple(crop) if crop else None)
     else:
@@ -260,30 +254,47 @@ def annotated_preview(
 
 def describe_characteristics(row: pd.Series, vocab: dict) -> str:
     parts = []
+    morphology = row.get("morphology")
+    if morphology in FEATURES:
+        parts.append(f"{FEATURES[morphology]} ({float(row['score']):.0%})")
     for field, label, suffix in (
-        ("ellipticity", "Elipticidad", ""),
-        ("A", "asimetría", ""),
-        ("color_index", "índice de color", ""),
-        ("area", "área detectada", " píxeles"),
+        ("ellipticity", "Ellipticity", ""),
+        ("A", "asymmetry", ""),
+        ("color_index", "color index", ""),
+        ("area", "detected area", " pixels"),
     ):
         value = row.get(field)
         if value is not None and pd.notna(value) and math.isfinite(float(value)):
             text = f"{label}: {float(value):.2f}{suffix}"
             if field == "ellipticity" and value >= vocab["alargada"]["ellipticity_min"]:
-                text += " (alargada)"
+                text += " (elongated)"
             elif field == "A" and value >= vocab["asimetrica"]["A_min"]:
-                text += " (asimétrica)"
+                text += " (asymmetric)"
             parts.append(text)
     p_star = row.get("p_star")
     if p_star is not None and pd.notna(p_star) and math.isfinite(float(p_star)):
-        parts.append(f"p(estrella): {float(p_star):.2f}")
-    return "; ".join(parts) if parts else "Medidas no disponibles"
+        parts.append(f"p(star): {float(p_star):.2f}")
+    return "; ".join(parts) if parts else "Measurements unavailable"
 
 
 def _apply_filter(filt: dict, objects, embeddings, cfg, attempts: int = 0) -> QueryResult:
     """Execute a filter directly (no model) and package it like a search."""
     rows = execute(filt, objects, embeddings, cfg)
     return QueryResult(describe(filt), filt, rows, attempts, None, source="manual")
+
+
+def _execute_with_sidebar(filt, manual, objects, embeddings, cfg, vocab) -> pd.DataFrame:
+    combined = dict(filt)
+    for key, value in parse_filter(manual, vocab).items():
+        if key == "feature" and key in combined and combined[key] != value:
+            raise FilterError("only one Zoobot feature can be selected")
+        if key in combined and key.endswith("_min"):
+            combined[key] = max(combined[key], value)
+        elif key in combined and key.endswith("_max"):
+            combined[key] = min(combined[key], value)
+        else:
+            combined[key] = value
+    return execute(parse_filter(combined, vocab), objects, embeddings, cfg)
 
 
 def _direct_search(filt: dict, root, objects, embeddings, cfg) -> None:
@@ -324,12 +335,12 @@ def _show_zoomable(image: Image.Image) -> None:
           }}
         </style>
         <div id="viewport">
-          <img id="image" alt="Imagen astronómica con recuadros de los objetos mostrados"
+          <img id="image" alt="Astronomical image with boxes around the displayed objects"
                draggable="false" src="data:image/jpeg;base64,{encoded}">
         </div>
         <div style="font:12px sans-serif;color:#888;margin-top:4px">
-          Rueda del ratón para ampliar · arrastra para mover la vista ·
-          doble clic para restablecer
+          Mouse wheel to zoom · drag to pan ·
+          double-click to reset
         </div>
         <script>
           const viewport = document.getElementById('viewport');
@@ -411,7 +422,7 @@ def _show_zoomable(image: Image.Image) -> None:
         </script>
         """,
         height=650,
-        alt="Vista ampliable de la imagen con los objetos detectados",
+        alt="Zoomable view of the image with the detected objects",
     )
 
 
@@ -429,47 +440,55 @@ def _filter_editor(
     """Editable controls for the interpreted filter; re-executes without a model."""
     filt = dict(result.filt)
     if "similar_to" in filt:
-        st.caption("Los parecidos se ordenan por distancia; el resto de controles filtra.")
-    with st.expander("Ajustar el filtro sin modelo"):
+        st.caption("Similar objects are sorted by distance; the other controls filter.")
+    with st.expander("Adjust the filter without a model"):
         with st.form("edit_filter"):
             limit = st.number_input(
-                "Máximo de objetos", min_value=1, max_value=200,
+                "Maximum objects", min_value=1, max_value=200,
                 value=int(min(_num(filt.get("limit"), 20), 200)), step=1,
             )
             order = st.selectbox(
-                "Ordenar por", ORDER_BY_VALUES,
-                index=ORDER_BY_VALUES.index(filt.get("order_by", "score")),
+                "Sort by", [value for value in ORDER_BY_VALUES if value != "interest"],
+                index=[value for value in ORDER_BY_VALUES if value != "interest"].index(
+                    filt.get("order_by", "score")
+                ),
             )
-            color = st.selectbox(
-                "Color", ["cualquiera", "rojo", "azul", "blanco"],
-                index=(["cualquiera", "rojo", "azul", "blanco"].index(filt["color"])
-                       if filt.get("color") in ("rojo", "azul", "blanco") else 0),
+            color_label = st.selectbox(
+                "Color", list(COLOR_CHOICES),
+                index=next(
+                    (
+                        position
+                        for position, value in enumerate(COLOR_CHOICES.values())
+                        if value == filt.get("color")
+                    ),
+                    0,
+                ),
             )
             ell = st.slider(
-                "Elipticidad mínima", 0.0, 1.0,
+                "Minimum ellipticity", 0.0, 1.0,
                 value=min(_num(filt.get("ellipticity_min"), 0.0), 1.0), step=0.05,
             )
             score = st.slider(
-                "Score mínimo", 0.0, 1.0,
+                "Minimum primary class confidence", 0.0, 1.0,
                 value=min(_num(filt.get("score_min"), 0.0), 1.0), step=0.01,
             )
             area = st.number_input(
-                "Área mínima (px)", min_value=0.0,
+                "Minimum area (px)", min_value=0.0,
                 value=_num(filt.get("area_min"), 0.0), step=10.0,
             )
-            applied = st.form_submit_button("Aplicar filtro")
+            applied = st.form_submit_button("Apply filter")
         if not applied:
             return
         edited: dict = {"order_by": order, "limit": int(limit)}
-        if color != "cualquiera":
-            edited["color"] = color
+        if color_label != "Any":
+            edited["color"] = COLOR_CHOICES[color_label]
         if ell > 0:
             edited["ellipticity_min"] = float(ell)
         if score > 0:
             edited["score_min"] = float(score)
         if area > 0:
             edited["area_min"] = float(area)
-        for key in ("similar_to", "max_distance", "region", "tipo"):
+        for key in ("similar_to", "max_distance", "region", "feature", "feature_min"):
             if key in filt:
                 edited[key] = filt[key]
         try:
@@ -486,13 +505,13 @@ def _show_detail(run, objects: pd.DataFrame, oid: int) -> None:
     if selected.empty:
         return
     row = selected.iloc[0]
-    st.subheader(f"Objeto {oid}")
+    st.subheader(f"Object {oid}")
     try:
         img, original = detail_image(run, oid)
         caption = (
-            "Recorte a resolución completa"
+            "Full-resolution crop"
             if original
-            else "Recorte 96×96 (la imagen original no está disponible)"
+            else "96×96 crop (the original image is not available)"
         )
         st.image(img, caption=caption)
     except FileNotFoundError as exc:
@@ -500,35 +519,34 @@ def _show_detail(run, objects: pd.DataFrame, oid: int) -> None:
 
     st.write(
         {
-            "score": round(float(row["score"]), 3),
-            "p(estrella)": (
-                round(float(row["p_star"]), 3)
-                if "p_star" in row and pd.notna(row["p_star"])
-                else "n/d"
-            ),
-            "s_lof": round(float(row["s_lof"]), 3),
-            "s_iso": round(float(row["s_iso"]), 3),
-            "s_morph": round(float(row["s_morph"]), 3),
-            "elipticidad": round(float(row["ellipticity"]), 3),
+            "main class": FEATURES.get(row["morphology"], row["morphology"]),
+            "confidence": round(float(row["score"]), 3),
+            "coordinates (x, y)": (round(float(row["x"]), 1), round(float(row["y"]), 1)),
+            "ellipticity": round(float(row["ellipticity"]), 3),
             "C / A / S": (
                 round(float(row["C"]), 2),
                 round(float(row["A"]), 2),
                 round(float(row["S"]), 2),
             ),
             "color": (
-                "rojo"
+                "red"
                 if float(row["color_index"]) > COLOR_THRESHOLD
-                else "azul"
+                else "blue"
                 if float(row["color_index"]) < -COLOR_THRESHOLD
-                else "blanco"
+                else "white"
             ),
         }
     )
 
     st.caption(
-        "s_lof: densidad local frente a sus vecinos · s_iso: IsolationForest · "
-        "s_morph: forma extrema frente al resto · score = media ponderada."
+        "Zoobot estimates vote fractions. Dependent answers are shown as joint "
+        "probabilities; they are not certainties and are not validated for Roman."
     )
+    with st.expander("All Zoobot features"):
+        st.dataframe(pd.DataFrame([
+            {"feature": title, "joint probability": float(row[key])}
+            for key, title in FEATURES.items() if key in row and pd.notna(row[key])
+        ]), hide_index=True)
 
     raw_neighbors = row.get("neighbors")
     raw_distances = row.get("neighbor_dist")
@@ -536,7 +554,7 @@ def _show_detail(run, objects: pd.DataFrame, oid: int) -> None:
     distances = list(raw_distances) if hasattr(raw_distances, "__len__") else []
     if neighbors:
         st.write(
-            "Vecinos más cercanos: "
+            "Nearest neighbors: "
             + ", ".join(
                 f"{int(oid)} ({float(distances[i]):.3f})"
                 if i < len(distances)
@@ -547,24 +565,21 @@ def _show_detail(run, objects: pd.DataFrame, oid: int) -> None:
 
     flags = []
     if int(row["flags"]) & 1:
-        flags.append("borde")
+        flags.append("edge")
     if int(row["flags"]) & 2:
-        flags.append("saturado")
+        flags.append("saturated")
     if int(row["flags"]) & 4:
-        flags.append("solape")
-    st.write("Flags: " + (", ".join(flags) if flags else "ninguno"))
-    if st.button("Buscar parecidos", key=f"similar_{oid}"):
+        flags.append("overlap")
+    st.write("Flags: " + (", ".join(flags) if flags else "none"))
+    if st.button("Find similar", key=f"similar_{oid}"):
         st.session_state["similar_request"] = int(oid)
         st.rerun()
-    st.caption(
-        "Etiquetar escribe runs/…/labels.csv; al reejecutar el paso score, "
-        "esas etiquetas alimentan p_star y el reranking."
-    )
+    st.caption("Review labels are saved to runs/…/labels.csv.")
     columns = st.columns(len(LABEL_CHOICES))
     for column, (label, text) in zip(columns, LABEL_CHOICES):
         if column.button(text, key=f"label_{label}_{oid}"):
             written = save_label(run, row, label)
-            st.success(f"Etiqueta «{label}» guardada en {written.name}.")
+            st.success(f'Label "{text}" saved to {written.name}.')
 
 
 def _run_root() -> Path | None:
@@ -573,17 +588,17 @@ def _run_root() -> Path | None:
         return Path(requested)
     names = discover_runs(RUNS_DIR)
     if not names:
-        st.error("No hay imágenes procesadas. Abre una imagen con el lanzador.")
+        st.error("No processed images. Open an image with the launcher.")
         return None
     default_run = os.environ.get("RAREZAS_RUN_ID")
     index = names.index(default_run) if default_run in names else 0
-    name = st.sidebar.selectbox("Ejecución", names, index=index, key="run")
+    name = st.sidebar.selectbox("Run", names, index=index, key="run")
     return RUNS_DIR / name
 
 
 def main() -> None:
-    st.set_page_config(page_title="Explorador Roman", layout="wide")
-    st.title("Explorador de imágenes Roman")
+    st.set_page_config(page_title="Roman Explorer", layout="wide")
+    st.title("Roman image explorer")
 
     root = _run_root()
     if root is None:
@@ -595,7 +610,7 @@ def main() -> None:
 
     try:
         objects = load_objects(run)
-        embeddings = np.load(run.embeddings) if run.embeddings.exists() else None
+        embeddings = load_embeddings(run, objects) if run.embeddings.exists() else None
     except (SchemaError, OSError, ValueError) as exc:
         st.error(str(exc))
         return
@@ -614,39 +629,27 @@ def main() -> None:
             st.session_state["search_error"] = str(exc)
             st.session_state["search_run"] = str(root.resolve())
 
-    has_p_star = "p_star" in objects.columns and bool(objects["p_star"].notna().any())
-    if not has_p_star and st.session_state.get("filter_tipo") not in (None, "Cualquiera"):
-        st.session_state["filter_tipo"] = "Cualquiera"
-    with st.sidebar.expander("Filtros", expanded=True):
-        tipo_label = st.selectbox(
-            "Tipo",
-            ["Cualquiera", *TIPO_CHOICES] if has_p_star else ["Cualquiera"],
-            key="filter_tipo",
-            help="Estrella usa p_star; galaxia es el resto de objetos.",
+    with st.sidebar.expander("Filters", expanded=True):
+        feature = st.selectbox(
+            "Zoobot feature", [None, *[key for key in FEATURES if key in objects]],
+            format_func=lambda value: FEATURES[value] if value else "Any",
+            key="filter_feature",
         )
-        if not has_p_star:
-            st.caption("Esta ejecución no tiene p_star: el tipo no se puede filtrar.")
+        feature_min = st.slider(
+            "Minimum joint probability", 0.0, 1.0, 0.0, 0.05,
+            disabled=feature is None,
+        )
         forma_label = st.selectbox(
-            "Forma",
-            ["Cualquiera", *FORMA_CHOICES],
+            "Shape",
+            ["Any", *FORMA_CHOICES],
             key="filter_forma",
-            help="Medidas de la imagen, no clases morfológicas.",
-        )
-        view_mode = st.selectbox(
-            "Ordenar la vista",
-            ["Interés", "Rareza"],
-            key="view_order",
-            help=(
-                "Interés prioriza objetos grandes, con color y estructura "
-                "(galaxias y nebulosas) y penaliza estrellas; rareza usa la "
-                "puntuación de anomalía. Las ejecuciones antiguas no tienen "
-                "interés y caen en rareza."
-            ),
+            help="Image measurements, not morphological classes.",
         )
         manual: dict = {}
-        if tipo_label != "Cualquiera":
-            manual["tipo"] = TIPO_CHOICES[tipo_label]
-        if forma_label != "Cualquiera":
+        if feature:
+            manual["feature"] = feature
+            manual["feature_min"] = feature_min
+        if forma_label != "Any":
             manual["forma"] = FORMA_CHOICES[forma_label]
         try:
             filtered = execute(
@@ -658,21 +661,20 @@ def main() -> None:
         except FilterError as exc:
             st.error(str(exc))
             filtered = objects
-        filtered = _order_view(filtered, view_mode)
-        st.caption(f"{len(filtered)} objetos cumplen los filtros")
+        st.caption(f"{len(filtered)} objects match the filters")
 
-    with st.sidebar.expander("Opciones de búsqueda"):
+    with st.sidebar.expander("Search options"):
         preferred_provider = cfg["llm"].get("provider", "openai_compat")
         provider_index = PROVIDERS.index(preferred_provider) if preferred_provider in PROVIDERS else 0
         provider_name = st.selectbox(
-            "Proveedor", PROVIDERS, index=provider_index, key="provider"
+            "Provider", PROVIDERS, index=provider_index, key="provider"
         )
         models = _models(provider_name, _model_signature(cfg))
         preferred_model = cfg["llm"]["model"]
         if not models:
             st.warning(
-                f"El proveedor «{provider_name}» no responde; usa un modelo "
-                "concreto solo si sabes que está disponible."
+                f'The provider "{provider_name}" is not responding; use a concrete '
+                "model only if you know it is available."
             )
             models = [preferred_model]
         elif preferred_model not in models:
@@ -681,7 +683,7 @@ def main() -> None:
         if current and current not in models:
             models = [current] + models
         model = st.selectbox(
-            "Modelo", models, index=models.index(preferred_model),
+            "Model", models, index=models.index(preferred_model),
             key="model", accept_new_options=True,
         )
 
@@ -689,14 +691,13 @@ def main() -> None:
 
     with st.form("search_form"):
         query = st.text_input(
-            "Buscar objetos", placeholder="Por ejemplo: objetos alargados",
+            "Search objects", placeholder="For example: elongated objects",
             key="query",
         )
-        submitted = st.form_submit_button("Buscar")
+        submitted = st.form_submit_button("Search")
     st.caption(
-        "Busca por forma, tipo, color, posición o similitud con otro objeto. "
-        "El tipo (galaxia/estrella) usa la probabilidad p_star de la ejecución; "
-        "la forma usa las medidas de la imagen, no un clasificador morfológico."
+        "Search by Zoobot feature, shape measurements, color, position or similarity. "
+        "Classifications are estimates, not certainties."
     )
 
     default_rows = filtered
@@ -707,7 +708,7 @@ def main() -> None:
         st.session_state["results_page"] = 1
         if query.strip():
             try:
-                with st.spinner("Interpretando la búsqueda..."):
+                with st.spinner("Interpreting the search..."):
                     provider = make_provider(cfg, provider_name, model)
                     result = answer(
                         query, provider, objects, embeddings, vocab, cfg,
@@ -729,31 +730,35 @@ def main() -> None:
         rows = objects.iloc[0:0]
     elif same_run and result is not None:
         rows = result.rows
-        if manual:
-            rows = rows[rows["oid"].isin(set(filtered["oid"]))]
-        if result.filt.get("order_by", "score") == "score" and "similar_to" not in result.filt:
+        if manual and result.clarify is None:
+            try:
+                rows = _execute_with_sidebar(result.filt, manual, objects, embeddings, cfg, vocab)
+            except FilterError as exc:
+                st.error(str(exc))
+                rows = objects.iloc[0:0]
+        if (result.filt.get("order_by", "score") == "score"
+                and "similar_to" not in result.filt
+                and "feature" not in result.filt and "feature" not in manual):
             rows = _presentation_order(rows)
         if result.clarify:
             st.info(result.clarify)
         else:
-            interpretation = result.interpreted.replace(
-                "más raras", "con mayor puntuación de anomalía"
-            )
+            interpretation = result.interpreted
             source = getattr(result, "source", "llm")
-            note = {"reglas": " · reglas", "manual": " · filtro manual"}.get(source, "")
-            st.markdown(f"Interpretado como: {interpretation}{note}")
-            with st.expander("Ver filtros aplicados"):
+            note = {"reglas": " · rules", "manual": " · manual filter"}.get(source, "")
+            st.markdown(f"Interpreted as: {interpretation}{note}")
+            with st.expander("View applied filters"):
                 st.json(result.filt)
             _filter_editor(run, result, objects, embeddings, cfg, vocab)
     else:
         rows = default_rows
         if result is not None and not same_run:
-            st.info("La búsqueda anterior pertenece a otra imagen. Pulsa Buscar para aplicarla aquí.")
+            st.info("The previous search belongs to another image. Press Search to apply it here.")
 
     st.download_button(
-        "Descargar resultados (CSV)",
+        "Download results (CSV)",
         data=rows.to_csv(index=False).encode("utf-8"),
-        file_name=f"{root.name}-objetos.csv",
+        file_name=f"{root.name}-objects.csv",
         mime="text/csv",
     )
 
@@ -762,12 +767,12 @@ def main() -> None:
         st.session_state["results_page"] = 1
     with st.sidebar:
         page = st.number_input(
-            "Página", min_value=1, max_value=pages, value=None, step=1,
+            "Page", min_value=1, max_value=pages, value=None, step=1,
             key="results_page",
         )
         history = st.session_state.get("query_history", [])
         if history:
-            with st.expander("Búsquedas recientes"):
+            with st.expander("Recent searches"):
                 for index, item in enumerate(reversed(history[-8:])):
                     text = item["query"]
                     label = text if len(text) <= 32 else text[:31] + "…"
@@ -777,32 +782,32 @@ def main() -> None:
     visible_rows = rows.iloc[(page - 1) * 20:page * 20]
     with image_container:
         original = st.checkbox(
-            "Zoom con resolución original (puede consumir más memoria)",
+            "Zoom at original resolution (may use more memory)",
             key="original_resolution",
         )
         try:
             _show_zoomable(annotated_preview(run, visible_rows, original=original))
             st.caption(
-                ("Resolución original. " if original else "Vista reducida. ")
-                + "Amplía con la rueda del ratón y arrastra para mover la vista. "
-                "Los recortes se muestran en la barra lateral."
+                ("Original resolution. " if original else "Reduced view. ")
+                + "Zoom with the mouse wheel and drag to pan. "
+                "Cutouts are shown in the sidebar."
             )
         except OSError as exc:
             st.error(str(exc))
     if rows.empty and not (same_run and (error or (result and result.clarify))):
-        st.info("No hay objetos que coincidan. Prueba otra búsqueda.")
+        st.info("No objects match. Try another search.")
 
     with st.sidebar:
-        st.subheader(f"Objetos mostrados: {len(visible_rows)} de {len(rows)}")
+        st.subheader(f"Objects shown: {len(visible_rows)} of {len(rows)}")
         for _, row in visible_rows.iterrows():
             oid = int(row["oid"])
             cutout = run.cutouts / f"{oid}.png"
             if cutout.exists():
                 st.image(str(cutout), width=160)
             else:
-                st.warning(f"Falta el recorte del objeto {oid}.")
-            st.caption(f"Objeto {oid} · {describe_characteristics(row, vocab)}")
-            if st.button(f"Ver objeto {oid}", key=f"object_{oid}"):
+                st.warning(f"Missing cutout for object {oid}.")
+            st.caption(f"Object {oid} · {describe_characteristics(row, vocab)}")
+            if st.button(f"View object {oid}", key=f"object_{oid}"):
                 st.session_state["selected_oid"] = oid
         selected = st.session_state.get("selected_oid")
         if selected in set(visible_rows["oid"].astype(int)):

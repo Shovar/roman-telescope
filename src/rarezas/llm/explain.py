@@ -12,7 +12,8 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
-from ..tables import read_objects, read_parquet, write_parquet
+from ..tables import read_parquet, write_parquet
+from ..zoobot import FEATURES, read_classified_objects
 from .base import ExplainError, ProviderError
 from .prompts import EXPLAIN_SYSTEM
 from .registry import record_call
@@ -20,7 +21,7 @@ from .registry import record_call
 MAX_WORDS = 80
 MIN_WORDS = 40
 MORPH_FIELDS = ("C", "A", "S", "ellipticity")
-FLAG_WORDS = {1: "borde", 2: "saturado", 4: "solape"}
+FLAG_WORDS = {1: "edge", 2: "saturated", 4: "overlap"}
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
 
 
@@ -69,18 +70,20 @@ def build_payload(row: pd.Series, objects: pd.DataFrame) -> dict:
 
     color_index = float(row.get("color_index", 0.0) or 0.0)
     if color_index > 0.05:
-        color = "rojo"
+        color = "red"
     elif color_index < -0.05:
-        color = "azul"
+        color = "blue"
     else:
-        color = "neutro"
+        color = "neutral"
 
     return {
         "oid": int(row["oid"]),
         "score": float(row["score"]),
-        "s_lof": float(row.get("s_lof", 0.0) or 0.0),
-        "s_iso": float(row.get("s_iso", 0.0) or 0.0),
-        "s_morph": float(row.get("s_morph", 0.0) or 0.0),
+        "clasificacion": FEATURES.get(row.get("morphology"), "no disponible"),
+        "caracteristicas": {
+            title: float(row[key]) for key, title in FEATURES.items()
+            if key in row and pd.notna(row[key])
+        },
         "morph_deviation": [
             {
                 "field": field,
@@ -155,12 +158,12 @@ def _read_cache(path: Path) -> pd.DataFrame:
 def _validation_error(text: str, payload: dict) -> str | None:
     words = text.split()
     if len(words) > MAX_WORDS:
-        return f"la explicación tiene {len(words)} palabras; el máximo es {MAX_WORDS}"
+        return f"the explanation has {len(words)} words; the maximum is {MAX_WORDS}"
     if len(words) < MIN_WORDS:
-        return f"la explicación tiene {len(words)} palabras; el mínimo es {MIN_WORDS}"
+        return f"the explanation has {len(words)} words; the minimum is {MIN_WORDS}"
     bad = unsupported_numbers(text, payload)
     if bad:
-        return f"cifras que no están en la ficha: {', '.join(bad)}"
+        return f"numbers that are not in the sheet: {', '.join(bad)}"
     return None
 
 
@@ -168,10 +171,10 @@ def explain(
     oid: int, run, provider, cfg: dict, results_dir: Path
 ) -> str:
     """Explain one object, reusing the cache and retrying once on failure."""
-    objects = read_objects(run)
+    objects = read_classified_objects(run)
     selected = objects[objects["oid"] == int(oid)]
     if selected.empty:
-        raise ExplainError(f"no existe el objeto {oid}")
+        raise ExplainError(f"object {oid} does not exist")
     row = selected.iloc[0]
     payload = build_payload(row, objects)
     input_hash = _input_hash(payload, provider)
@@ -250,20 +253,19 @@ def explain(
             error=reason,
         )
         user = (
-            f"{body}\n\nTu respuesta falló la validación: {reason}. "
-            "Corrige y responde de nuevo."
+            f"{body}\n\nYour response failed validation: {reason}. "
+            "Fix it and respond again."
         )
 
-    raise ExplainError(f"no se pudo generar una explicación válida: {reason}")
+    raise ExplainError(f"could not generate a valid explanation: {reason}")
 
 
 def _table(payload: dict) -> list[str]:
     lines = [
         "| campo | valor |",
         "|---|---|",
-        f"| score | {payload['score']:.3f} |",
-        f"| s_lof / s_iso / s_morph | {payload['s_lof']:.3f} / "
-        f"{payload['s_iso']:.3f} / {payload['s_morph']:.3f} |",
+        f"| clasificación principal | {payload['clasificacion']} |",
+        f"| confianza principal | {payload['score']:.3f} |",
         "| z mayor | " + ", ".join(
             f"{item['field']} {item['z']:+.2f}"
             for item in payload["morph_deviation"]
@@ -284,7 +286,7 @@ def eval_explanations(
     run, provider, cfg: dict, results_dir: Path, top: int = 20
 ) -> Path:
     """Write the top-N explanations with a blank manual review slot."""
-    objects = read_objects(run)
+    objects = read_classified_objects(run)
     ranked = objects.nlargest(top, "score")
     lines = [f"# Explicaciones — {run.root.name}", ""]
     for _, row in ranked.iterrows():

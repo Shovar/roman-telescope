@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from time import perf_counter
 
-import numpy as np
 import yaml
 
 from .config import RunPaths, load_vocab
@@ -14,7 +13,7 @@ from .llm.execute import execute
 from .llm.prompts import QUERY_SYSTEM
 from .llm.registry import record_call
 from .llm.schema import FILTER_SCHEMA, parse_filter
-from .tables import read_objects
+from .zoobot import load_embeddings, read_classified_objects
 
 QUERIES_PATH = Path(__file__).resolve().parents[2] / "config" / "queries.yaml"
 
@@ -90,8 +89,8 @@ def eval_queries(
     vocab: dict | None = None,
 ) -> dict:
     """Run every query once, score it against the corpus and log a JSONL row."""
-    objects = read_objects(run)
-    embeddings = np.load(run.embeddings)
+    objects = read_classified_objects(run)
+    embeddings = load_embeddings(run, objects)
     vocabulary = vocab if vocab is not None else load_vocab()
     if queries is None:
         queries = load_queries(QUERIES_PATH, top_oid=_top_oid(objects))

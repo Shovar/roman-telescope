@@ -35,7 +35,7 @@ class FakeEmbedder:
         self.model_name = "fake-dinov2"
         self.calls = 0
 
-    def encode_batch(self, images: list[Image.Image]) -> np.ndarray:
+    def encode_batch(self, images: list[Image.Image], size: int = 224) -> np.ndarray:
         self.calls += 1
         rows = []
         for img in images:
@@ -130,12 +130,12 @@ class RaisingProvider:
     def generate_structured(self, system: str, user: str, schema: dict) -> dict:
         from rarezas.llm.base import ProviderError
 
-        raise ProviderError("no se pudo conectar con el modelo")
+        raise ProviderError("could not connect to the model")
 
     def generate_text(self, system: str, user: str, max_words: int) -> str:
         from rarezas.llm.base import ProviderError
 
-        raise ProviderError("no se pudo conectar con el modelo")
+        raise ProviderError("could not connect to the model")
 
 
 def write_fake_opencode(

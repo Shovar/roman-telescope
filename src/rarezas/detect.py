@@ -156,9 +156,20 @@ def _valid(
     if span > 0:
         width = objects["xmax"] - objects["xmin"] + 1
         height = objects["ymax"] - objects["ymin"] + 1
-        # A detection spanning most of a tile is a background/diffraction
-        # artifact; real objects that big are fragmented across tiles.
-        keep &= ~((width >= span * tile.w) | (height >= span * tile.h))
+        fills = (width >= span * tile.w) | (height >= span * tile.h)
+        # Filling the tile is only suspicious when the detection also runs
+        # into its border: that is the shape of a background fit breaking at an
+        # exposure edge.  A large galaxy centred in the tile has the same
+        # footprint but stops short of the edges, and used to be deleted here.
+        # Its copies in neighbouring tiles still touch a border; dedupe keeps
+        # the centred one.
+        touches = (
+            (objects["xmin"] <= 0)
+            | (objects["ymin"] <= 0)
+            | (objects["xmax"] >= tile.w - 1)
+            | (objects["ymax"] >= tile.h - 1)
+        )
+        keep &= ~(fills & touches)
     return keep
 
 

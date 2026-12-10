@@ -42,10 +42,18 @@ class Embedder:
         self._processor = AutoImageProcessor.from_pretrained(self.model_name)
         self._model = AutoModel.from_pretrained(self.model_name).to(device).eval()
 
-    def encode_batch(self, images: list[Image.Image]) -> np.ndarray:
+    def encode_batch(self, images: list[Image.Image], size: int = 224) -> np.ndarray:
         self._load()
         torch = self._torch
-        inputs = self._processor(images=[im.convert("RGB") for im in images], return_tensors="pt")
+        # The stock processor resizes to 256 and center-crops to 224, dropping
+        # ~12 % of every border.  For a cutout that is the object's outskirts,
+        # so resize the whole field to the model input instead.
+        inputs = self._processor(
+            images=[im.convert("RGB") for im in images],
+            return_tensors="pt",
+            do_center_crop=False,
+            size={"height": int(size), "width": int(size)},
+        )
         inputs = {k: v.to(self._device) for k, v in inputs.items()}
         with torch.no_grad():
             outputs = self._model(**inputs)
@@ -62,9 +70,15 @@ class Embedder:
         gc.collect()
 
 
-def _key(png: Path, model_name: str) -> str:
+def _key(png: Path, model_name: str, model_input: int) -> str:
+    """Cache key: image bytes + model + preprocessing.
+
+    Preprocessing is part of the key because the same PNG crops differently
+    under a center crop and a full-frame resize; without it an old cache
+    silently mixes both conventions.
+    """
     digest = sha256(Path(png).read_bytes()).hexdigest()
-    return f"{model_name}:{digest}"
+    return f"{model_name}:full{int(model_input)}:{digest}"
 
 
 def embed_all(
@@ -80,6 +94,7 @@ def embed_all(
     else:
         owns = False
     model_name = getattr(embedder, "model_name", cfg["embed"]["model"])
+    model_input = int(cfg["embed"].get("input_size", 224))
 
     cache_file = (
         Path(cache_path)
@@ -95,7 +110,7 @@ def embed_all(
         png = run.cutouts / f"{int(oid)}.png"
         if not png.exists():
             raise FileNotFoundError(f"falta el recorte {png}; ejecuta antes cutout")
-        key = _key(png, model_name)
+        key = _key(png, model_name, model_input)
         cached = cache.get(key)
         if cached is not None:
             vectors[i] = cached
@@ -110,7 +125,7 @@ def embed_all(
             chunk_idx = pending[start:start + batch]
             chunk_images = [Image.open(p) for p in chunk_paths]
             try:
-                encoded = embedder.encode_batch(chunk_images)
+                encoded = embedder.encode_batch(chunk_images, size=model_input)
             finally:
                 for im in chunk_images:
                     im.close()
@@ -120,7 +135,7 @@ def embed_all(
                 if norm > 0:
                     vec = vec / norm
                 vectors[idx] = vec
-                cache.put(_key(chunk_paths[j], model_name), vec)
+                cache.put(_key(chunk_paths[j], model_name, model_input), vec)
     finally:
         cache.close()
         if owns:

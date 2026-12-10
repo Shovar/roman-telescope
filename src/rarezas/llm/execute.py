@@ -66,14 +66,22 @@ def execute(
     frame = objects.reset_index(drop=True).copy()
     mask = np.ones(len(frame), dtype=bool)
 
+    feature = filt.get("feature")
+    if feature is not None:
+        if "similar_to" not in filt and filt.get("order_by", "score") != "score":
+            raise FilterError("a Zoobot feature requires sorting by its probability")
+        if feature not in frame.columns:
+            raise FilterError(f"this run does not have the feature {feature}")
+        mask &= frame[feature].to_numpy() >= float(filt.get("feature_min", 0))
+
     for field, column in _COLUMNS.items():
         if field not in filt:
             continue
         if column not in frame.columns:
-            raise FilterError(f"objects no tiene la columna {column}")
+            raise FilterError(f"objects does not have the column {column}")
         if column == "p_star" and frame[column].isna().all():
             raise FilterError(
-                "esta ejecución no tiene p_star; configura star.reference y reejecuta"
+                "this run does not have p_star; configure star.reference and re-run"
             )
         value = filt[field]
         if field.endswith("_min"):
@@ -83,7 +91,7 @@ def execute(
 
     if "color" in filt:
         if "color_index" not in frame.columns:
-            raise FilterError("objects no tiene la columna color_index")
+            raise FilterError("objects does not have the column color_index")
         threshold = float(cfg.get("color", {}).get("threshold", 0.05))
         colors = np.where(
             frame["color_index"].to_numpy() > threshold,
@@ -95,7 +103,7 @@ def execute(
     if "region" in filt:
         image = cfg.get("image", {})
         if "width" not in image or "height" not in image:
-            raise FilterError("la configuración no tiene image.width/image.height")
+            raise FilterError("the configuration does not have image.width/image.height")
         x0, x1 = filt["region"]["x"]
         y0, y1 = filt["region"]["y"]
         width, height = float(image["width"]), float(image["height"])
@@ -109,10 +117,10 @@ def execute(
     if "similar_to" in filt:
         similar_to = int(filt["similar_to"])
         if embeddings is None or len(embeddings) != len(frame):
-            raise FilterError("los embeddings no están alineados con los objetos")
+            raise FilterError("the embeddings are not aligned with the objects")
         positions = np.flatnonzero(frame["oid"].to_numpy() == similar_to)
         if positions.size == 0:
-            raise FilterError(f"no existe el objeto {similar_to}")
+            raise FilterError(f"object {similar_to} does not exist")
         target = int(positions[0])
         frame["distance"] = _cosine_distances(embeddings, target)
         mask &= frame["oid"].to_numpy() != similar_to
@@ -124,14 +132,20 @@ def execute(
         frame = frame[mask].sort_values(
             ["distance", "oid"], ascending=[True, True], kind="mergesort"
         )
+    elif feature is not None:
+        frame = frame[mask].sort_values(
+            [feature, "oid"], ascending=[False, True], kind="mergesort"
+        )
     elif "order_by" in filt:
         order_by = filt["order_by"]
         if order_by not in _ORDER_COLUMNS:
-            raise FilterError(f"order_by no permitido: {order_by}")
+            raise FilterError(f"order_by not allowed: {order_by}")
         if order_by not in frame.columns:
             raise FilterError(
-                f"esta ejecución no tiene {order_by}; reejecuta el pipeline"
+                f"this run does not have {order_by}; re-run the pipeline"
             )
+        if order_by == "interest" and frame[order_by].isna().all():
+            raise FilterError("this run does not compute the interest score")
         frame = frame[mask].sort_values(
             [order_by, "oid"], ascending=[False, True], kind="mergesort"
         )

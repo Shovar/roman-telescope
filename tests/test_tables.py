@@ -28,5 +28,5 @@ def test_read_objects_rejects_stale_schema(tmp_path, synthetic_image):
     write_objects(pd.DataFrame({"x": [1.0], "y": [2.0]}), run)
     df = read_parquet(run.objects).drop(columns=["s_morph"])
     write_parquet(df, run.objects)
-    with pytest.raises(SchemaError, match="reejecuta"):
+    with pytest.raises(SchemaError, match="re-run"):
         read_objects(run)

@@ -55,18 +55,18 @@ class OpenCodeProvider:
                 )
             except FileNotFoundError as exc:
                 raise ProviderError(
-                    f"no se encontró el ejecutable {self.binary}"
+                    f"the executable {self.binary} was not found"
                 ) from exc
             except subprocess.TimeoutExpired as exc:
-                raise ProviderError("el modelo no respondió a tiempo") from exc
+                raise ProviderError("the model did not respond in time") from exc
         if result.returncode != 0:
             lines = [
                 line.strip()
                 for line in (result.stderr or result.stdout).splitlines()
                 if line.strip()
             ]
-            detail = lines[-1] if lines else f"código {result.returncode}"
-            raise ProviderError(f"opencode falló: {detail}")
+            detail = lines[-1] if lines else f"code {result.returncode}"
+            raise ProviderError(f"opencode failed: {detail}")
         return result.stdout
 
     def generate_structured(self, system: str, user: str, schema: dict) -> dict:
@@ -80,5 +80,5 @@ class OpenCodeProvider:
         )
         words = self._run(prompt).split()
         if not words:
-            raise ProviderError("el modelo devolvió una respuesta vacía")
+            raise ProviderError("the model returned an empty response")
         return " ".join(words[:max_words])

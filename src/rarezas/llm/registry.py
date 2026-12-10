@@ -23,7 +23,7 @@ def make_provider(
     name = provider_name or llm.get("provider", "openai_compat")
     model_name = model or llm.get("model")
     if not model_name:
-        raise ProviderError("no hay modelo configurado en llm.model")
+        raise ProviderError("no model is configured in llm.model")
     timeout_s = int(llm.get("timeout_s", 120))
 
     if name == "openai_compat":
@@ -40,11 +40,11 @@ def make_provider(
             from .opencode import OpenCodeProvider
         except ImportError as exc:  # Task 20 ships the module
             raise ProviderError(
-                "el proveedor opencode aún no está disponible en esta versión"
+                "the opencode provider is not available in this version yet"
             ) from exc
         return OpenCodeProvider(model=model_name, timeout_s=timeout_s)
     raise ProviderError(
-        f"proveedor desconocido: {name}; usa uno de {', '.join(PROVIDERS)}"
+        f"unknown provider: {name}; use one of {', '.join(PROVIDERS)}"
     )
 
 

@@ -11,17 +11,30 @@ from rarezas.tables import SchemaError, read_parquet, write_parquet
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
-def test_view_order_prefers_interest_and_falls_back_to_score():
+def test_view_orders_by_primary_class_confidence():
     import pandas as pd
-    from app import _order_view
+    from app import _presentation_order
 
     rows = pd.DataFrame(
         {"oid": [1, 2, 3], "score": [0.9, 0.5, 0.1], "interest": [0.2, 0.95, 0.1]}
     )
-    assert list(_order_view(rows, "Interés")["oid"]) == [2, 1, 3]
-    assert list(_order_view(rows, "Rareza")["oid"]) == [1, 2, 3]
-    old = rows.drop(columns=["interest"])
-    assert list(_order_view(old, "Interés")["oid"]) == [1, 2, 3]
+    assert list(_presentation_order(rows)["oid"]) == [1, 2, 3]
+
+
+def test_sidebar_filter_is_applied_before_search_limit():
+    import pandas as pd
+    from app import _execute_with_sidebar
+
+    objects = pd.DataFrame({
+        "oid": [1, 2, 3], "score": [0.9, 0.8, 0.7],
+        "has-spiral-arms-euclid_yes": [0.1, 0.2, 0.9],
+    })
+    rows = _execute_with_sidebar(
+        {"order_by": "score", "limit": 1},
+        {"feature": "has-spiral-arms-euclid_yes", "feature_min": 0.5},
+        objects, None, {}, {},
+    )
+    assert rows["oid"].tolist() == [3]
 
 
 def test_marker_scale_is_bounded():
@@ -45,7 +58,7 @@ def test_missing_column_gives_readable_error(synthetic_run, tmp_path):
     run = load_run(Path(shutil.copytree(synthetic_run.root, tmp_path / "run2")))
     df = read_parquet(run.objects).drop(columns=["s_morph"])
     write_parquet(df, run.objects)
-    with pytest.raises(SchemaError, match="reejecuta"):
+    with pytest.raises(SchemaError, match="re-run"):
         load_objects(run)
 
 
@@ -195,22 +208,23 @@ def test_app_filters_by_measured_shape(synthetic_run):
     at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["run_root"] = str(synthetic_run.root)
     at.run()
-    at.selectbox(key="filter_forma").set_value("Muy alargada").run()
+    at.selectbox(key="filter_forma").set_value("Very elongated").run()
     shown = next(
-        int(item.value.split(" de ")[1])
+        int(item.value.split(" of ")[1])
         for item in at.subheader
-        if item.value.startswith("Objetos mostrados")
+        if item.value.startswith("Objects shown")
     )
     assert shown == int((objects["ellipticity"] >= 0.60).sum())
     assert shown < len(objects)
     assert not at.exception
 
 
-def test_app_does_not_offer_tipo_without_p_star(synthetic_run):
+def test_app_offers_zoobot_features(synthetic_run):
     at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["run_root"] = str(synthetic_run.root)
     at.run()
-    assert at.selectbox(key="filter_tipo").value == "Cualquiera"
+    assert "Spiral arms: yes" in at.selectbox(key="filter_feature").options
+    at.selectbox(key="filter_feature").set_value("has-spiral-arms-euclid_yes").run()
     assert not at.exception
 
 
@@ -219,7 +233,7 @@ def test_app_shows_descriptions_based_on_measurements(synthetic_run):
     at.session_state["run_root"] = str(synthetic_run.root)
     at.run()
     assert not at.exception
-    assert any("Elipticidad" in caption.value for caption in at.caption)
+    assert any("Ellipticity" in caption.value for caption in at.caption)
     assert all("rareza" not in text.value.lower() for text in at.title)
 
 
@@ -234,5 +248,5 @@ def test_description_does_not_invent_missing_measurements():
     )
     assert "0.60" in text
     assert "42" in text
-    assert "alargada" in text
+    assert "elongated" in text
     assert "nan" not in text.lower()

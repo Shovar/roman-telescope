@@ -10,6 +10,7 @@ from .config import ConfigError, load_config
 from .llm.base import ProviderError
 from .pipeline import PipelineError, run_pipeline
 from .report import contact_sheet
+from .tables import SchemaError
 
 
 def _parse_crop(text: str | None) -> tuple[int, int, int, int] | None:
@@ -113,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
                         run, provider, cfg, results, queries=queries
                     )
                     print(f"aciertos: {report['correct']}/{report['total']}")
-    except (ConfigError, PipelineError, ProviderError) as exc:
+    except (ConfigError, PipelineError, ProviderError, SchemaError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0

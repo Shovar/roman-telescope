@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from rarezas.config import load_config
-from rarezas.detect import _duplicates_of_sharp, detect_all, detect_tile
+from rarezas.detect import _duplicates_of_sharp, _valid, detect_all, detect_tile
 from rarezas.imageio import nodata_mask
 from rarezas.ingest import Tile, tile_grid
 
@@ -62,6 +62,23 @@ def test_black_padding_does_not_produce_sources():
     mask = nodata_mask(np.repeat(lum[..., None], 3, axis=2))
     df = detect_tile(lum, Tile(0, 0, 0, 128, 128), load_config(), nodata=mask)
     assert df.empty or bool((df["x"] < 64).all())
+
+
+def test_tile_filling_object_is_only_rejected_when_it_touches_the_border():
+    cfg = load_config()
+    tile = Tile(0, 0, 0, 512, 512)
+    fields = [(name, "f8") for name in ("x", "y", "xmin", "ymin", "xmax", "ymax")]
+    objects = np.array(
+        [
+            # A 440 px galaxy centred in the tile: big, but it stops short of
+            # the edges and used to be deleted as a background artifact.
+            (256.0, 256.0, 36.0, 36.0, 476.0, 476.0),
+            # A detection filling the tile and running into its border.
+            (256.0, 256.0, 0.0, 0.0, 511.0, 511.0),
+        ],
+        dtype=fields,
+    )
+    assert list(_valid(objects, None, tile, cfg)) == [True, False]
 
 
 def test_saturation_fraction_counts_clipped_core():

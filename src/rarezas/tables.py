@@ -131,6 +131,6 @@ def read_objects(run) -> pd.DataFrame:
     ]
     if missing:
         raise SchemaError(
-            f"objects.parquet no tiene las columnas {missing}; reejecuta el pipeline"
+            f"objects.parquet is missing the columns {missing}; re-run the pipeline"
         )
     return df

@@ -20,10 +20,17 @@ def test_border_and_saturation_thresholds():
     near = edge.assign(x=[12.])
     kept = apply_filters(pd.concat([edge, near]), 512, 512, cfg)
     assert len(kept) == 1 and kept["flags"].iloc[0] & 1
+    # A saturated core is kept and flagged: dropping it threw away the
+    # nucleus of every bright galaxy in a stretched press JPEG.
     sat = near.assign(x=[200.], saturation_frac=[0.07])
-    assert len(apply_filters(sat, 512, 512, cfg)) == 0
+    kept_sat = apply_filters(sat, 512, 512, cfg)
+    assert len(kept_sat) == 1 and kept_sat["flags"].iloc[0] & 2
     flagged = near.assign(x=[200.], saturation_frac=[0.02])
     assert apply_filters(flagged, 512, 512, cfg)["flags"].iloc[0] & 2
+    # The drop is still available when the image really is unusable there.
+    strict = load_config()
+    strict["filter"]["saturation_drop"] = 0.05
+    assert len(apply_filters(sat, 512, 512, strict)) == 0
 
 
 def test_diffraction_spike_is_dropped():

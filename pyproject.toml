@@ -10,13 +10,19 @@ dependencies = [
     "numpy>=2.4.6",
     "pillow>=13.0.0",
     "pyarrow>=26.0.1",
+    "pyro-ppl>=1.9.2",
+    "pytorch-lightning>=2.6.6",
     "pyyaml>=6.0.4",
     "scikit-learn>=1.9.1",
     "scipy>=1.17.1",
     "sep>=1.4.1",
     "streamlit>=1.68.0",
+    "timm>=0.9.10",
     "torch>=2.15.0",
+    "torchmetrics>=1.9.0",
+    "torchvision>=0.29.2",
     "transformers>=5.27.0",
+    "zoobot",
 ]
 
 [project.scripts]
@@ -36,3 +42,6 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["slow: integracion y coste"]
+
+[tool.uv.sources]
+zoobot = { git = "https://github.com/mwalmsley/zoobot.git", rev = "edebab266b16e7d960808e738750a2b5d3b1410c" }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from .base import FilterError, LLMProvider, ProviderError, QueryError
 from .execute import execute
 from .prompts import QUERY_SYSTEM
 from .registry import record_call
-from .rules import rule_filter
+from .rules import feature_order_conflict, rule_filter, unsupported_features
 from .schema import FILTER_SCHEMA, describe, parse_filter
 
 
@@ -29,8 +30,8 @@ class QueryResult:
 def _retry_user(text: str, error: str) -> str:
     return (
         f"{text}\n\n"
-        f"Tu respuesta falló la validación: {error}. "
-        "Devuelve solo el JSON corregido."
+        f"Your response failed validation: {error}. "
+        "Return only the corrected JSON."
     )
 
 
@@ -70,6 +71,15 @@ def answer(
     attempts fail, the deterministic parser is the last resort, so a small or
     unreachable model degrades to rules instead of an error.
     """
+    if re.search(r"\b(?:rar(?:e|er|es|est|ity)|anomal\w*)\b", text, re.IGNORECASE):
+        question = "Rarity is no longer computed. Specify a morphological feature."
+        return QueryResult("", {"clarify": question}, objects.iloc[0:0].copy(), 0, question, source="reglas")
+    if unsupported_features(text):
+        question = "Rings and multiple simultaneous Zoobot features are not supported; choose one."
+        return QueryResult("", {"clarify": question}, objects.iloc[0:0].copy(), 0, question, source="reglas")
+    if feature_order_conflict(text):
+        question = "Choosing a Zoobot feature sorts by its probability, not by brightness or size."
+        return QueryResult("", {"clarify": question}, objects.iloc[0:0].copy(), 0, question, source="reglas")
     user = text
     last_error = ""
     for attempt in (1, 2):
@@ -88,9 +98,16 @@ def answer(
                         clarify=filt["clarify"],
                     )
                 raise FilterError(
-                    "la consulta contiene un filtro derivable; traduce eso a "
-                    "campos en vez de pedir aclaración"
+                    "the query contains a derivable filter; translate it to "
+                    "fields instead of asking for clarification"
                 )
+            inferred = rule_filter(text, vocab)
+            if (
+                inferred is not None
+                and inferred.get("feature") == "has-spiral-arms-euclid_no"
+                and filt.get("feature") != "has-spiral-arms-euclid_no"
+            ):
+                raise FilterError("the query asks for the absence of spiral arms")
             rows = execute(filt, objects, embeddings, cfg)
         except FilterError as exc:
             last_error = str(exc)
@@ -116,7 +133,7 @@ def answer(
         try:
             rows = execute(fallback, objects, embeddings, cfg)
         except FilterError as exc:
-            raise QueryError(f"no se pudo interpretar la consulta: {exc}") from exc
+            raise QueryError(f"could not interpret the query: {exc}") from exc
         _log(results_dir, None, start, ok=True, kind="query_rules")
         return QueryResult(
             interpreted=describe(fallback),
@@ -127,4 +144,4 @@ def answer(
             source="reglas",
         )
 
-    raise QueryError(f"no se pudo interpretar la consulta: {last_error}")
+    raise QueryError(f"could not interpret the query: {last_error}")
