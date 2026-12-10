@@ -5,6 +5,7 @@ description = "Prototipo local de busqueda de rarezas en imagenes de Roman"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "astropy>=8.0.3",
     "httpx>=0.28.1",
     "numpy>=2.4.6",
     "pillow>=13.0.0",

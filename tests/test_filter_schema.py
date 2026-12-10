@@ -173,3 +173,73 @@ def test_describe_is_deterministic():
         {"order_by": "score", "limit": 20, "ellipticity_min": "vocab:alargada"}, VOCAB
     )
     assert describe(f) == "las 20 más raras con elipticidad ≥ 0,45"
+
+
+def test_area_size_flux_and_saturation_are_whitelisted():
+    parsed = parse_filter(
+        {
+            "area_min": 100,
+            "size_max": 40,
+            "flux_min": 1.5,
+            "saturation_frac_max": 0.1,
+            "order_by": "flux",
+        },
+        VOCAB,
+    )
+    assert parsed == {
+        "area_min": 100.0,
+        "size_max": 40.0,
+        "flux_min": 1.5,
+        "saturation_frac_max": 0.1,
+        "order_by": "flux",
+    }
+    assert describe(parsed).startswith("los más brillantes")
+
+
+def test_max_distance_only_with_similar_to():
+    with pytest.raises(FilterError, match="similar_to"):
+        parse_filter({"max_distance": 0.4}, VOCAB)
+    parsed = parse_filter({"similar_to": 3, "max_distance": 0.4}, VOCAB)
+    assert parsed == {"similar_to": 3, "max_distance": 0.4}
+    assert "distancia ≤ 0,4" in describe(parsed)
+
+
+def test_execute_area_and_flux_filters(objects_fixture, embeddings_fixture, cfg_fixture):
+    objects = objects_fixture.assign(
+        flux=[float(index) for index in range(len(objects_fixture))],
+        size=[float(index) for index in range(len(objects_fixture))],
+        saturation_frac=0.0,
+    )
+    out = execute(
+        {
+            "area_min": 1000.0,
+            "flux_max": 20.0,
+            "size_max": 20.0,
+            "saturation_frac_max": 0.5,
+            "order_by": "area",
+            "limit": 100,
+        },
+        objects,
+        embeddings_fixture,
+        cfg_fixture,
+    )
+    assert len(out) > 0
+    assert (out.area >= 1000).all() and (out.flux <= 20).all()
+    assert (out["size"] <= 20).all()
+
+
+def test_execute_similarity_radius(objects_fixture, embeddings_fixture, cfg_fixture):
+    out = execute(
+        {"similar_to": 0, "max_distance": 0.0, "limit": 50},
+        objects_fixture,
+        embeddings_fixture,
+        cfg_fixture,
+    )
+    assert len(out) == 0
+    out = execute(
+        {"similar_to": 0, "max_distance": 2.0, "limit": 50},
+        objects_fixture,
+        embeddings_fixture,
+        cfg_fixture,
+    )
+    assert len(out) == 50 and (out.distance <= 2.0).all()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from scipy.spatial import cKDTree
 
 FLAG_BORDER = 1
 FLAG_SATURATED = 2
@@ -39,24 +40,11 @@ def dedupe(dets: pd.DataFrame, radius: float) -> pd.DataFrame:
     n = len(dets)
     parent = list(range(n))
 
-    cells: dict[tuple[int, int], list[int]] = {}
-    for i in range(n):
-        key = (int(np.floor(x[i] / radius)), int(np.floor(y[i] / radius)))
-        cells.setdefault(key, []).append(i)
-
-    r2 = radius * radius
-    for (cx, cy), members in cells.items():
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                others = cells.get((cx + dx, cy + dy))
-                if not others:
-                    continue
-                for i in members:
-                    for j in others:
-                        if i >= j:
-                            continue
-                        if (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 <= r2:
-                            _union(parent, i, j)
+    # A ball query in a KD-tree replaces the hand-rolled 3x3 cell sweep; the
+    # radius is the same, so the merge behaviour is unchanged.
+    tree = cKDTree(np.column_stack([x, y]))
+    for i, j in tree.query_pairs(radius, output_type="ndarray"):
+        _union(parent, int(i), int(j))
 
     clusters: dict[int, list[int]] = {}
     for i in range(n):
@@ -82,12 +70,20 @@ def dedupe(dets: pd.DataFrame, radius: float) -> pd.DataFrame:
 
 
 def _psf_fwhm(dets: pd.DataFrame) -> pd.Series:
+    """Per-tile PSF estimate shrunk towards the global median.
+
+    A hard ``counts >= 20`` switch made the cut jump when a tile lost one
+    object.  Shrinkage moves continuously: a tile with 50 objects keeps its own
+    median, a tile with 3 is pulled back to the global one.
+    """
     if dets.empty:
         return pd.Series(dtype="float64")
     global_psf = float(dets["fwhm"].median())
     per_tile = dets.groupby("tile_id")["fwhm"].transform("median")
-    counts = dets.groupby("tile_id")["fwhm"].transform("size")
-    return per_tile.where(counts >= 20, global_psf)
+    counts = dets.groupby("tile_id")["fwhm"].transform("size").to_numpy(dtype=float)
+    prior = 20.0
+    shrunk = (counts * per_tile.to_numpy(dtype=float) + prior * global_psf) / (counts + prior)
+    return pd.Series(shrunk, index=dets.index)
 
 
 def apply_filters(dets: pd.DataFrame, width: int, height: int, cfg: dict) -> pd.DataFrame:
@@ -133,11 +129,39 @@ def apply_filters(dets: pd.DataFrame, width: int, height: int, cfg: dict) -> pd.
     out.loc[flag_border, "flags"] |= FLAG_BORDER
     out.loc[flag_sat, "flags"] |= FLAG_SATURATED
 
-    keep = ~(is_star | too_close | saturated)
+    # Diffraction spikes and reflections are thin, very elongated detections.
+    # Rejecting them by geometry keeps the ranking from filling with rays.
+    if {"a", "b"}.issubset(out.columns):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = out["a"].to_numpy(float) / np.maximum(out["b"].to_numpy(float), 0.1)
+        streak = (
+            (out["a"].to_numpy(float) >= fc["streak_a_min"])
+            & (out["b"].to_numpy(float) <= fc["streak_b_max"])
+            & (ratio >= fc["streak_ratio"])
+        )
+    else:
+        streak = np.zeros(len(out), dtype=bool)
+
+    keep = ~(is_star | too_close | saturated | streak)
     out = out[keep]
     if len(out) > fc["max_objects"]:
-        out = out.sort_values("flux", ascending=False).head(fc["max_objects"])
+        out = _cap(out, int(fc["max_objects"]))
     return out.reset_index(drop=True)
+
+
+def _cap(dets: pd.DataFrame, limit: int) -> pd.DataFrame:
+    """Keep the brightest *and* the largest, not just the brightest.
+
+    A flux-only cap dropped extended galaxies on crowded frames: 20 000 star
+    wings fit in, while big low-surface-brightness objects did not.  Ranking by
+    the best of both percentiles keeps either kind of stand-out object.
+    """
+    flux_rank = dets["flux"].rank(pct=True, method="first")
+    area = dets["area"] if "area" in dets else dets["npix"]
+    area_rank = area.rank(pct=True, method="first")
+    quality = np.maximum(flux_rank, area_rank)
+    order = quality.sort_values(ascending=False).index[:limit]
+    return dets.loc[order]
 
 
 def assign_oids(dets: pd.DataFrame) -> pd.DataFrame:

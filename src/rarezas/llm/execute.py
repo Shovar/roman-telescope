@@ -19,19 +19,41 @@ _COLUMNS = {
     "A_max": "A",
     "S_min": "S",
     "S_max": "S",
+    "area_min": "area",
+    "area_max": "area",
+    "size_min": "size",
+    "size_max": "size",
+    "flux_min": "flux",
+    "flux_max": "flux",
+    "saturation_frac_min": "saturation_frac",
+    "saturation_frac_max": "saturation_frac",
 }
 
-_ORDER_COLUMNS = ("score", "ellipticity", "area")
+_ORDER_COLUMNS = ("score", "interest", "ellipticity", "area", "flux", "size")
+
+# Cosine distances only need the direction: normalise once per embedding
+# matrix instead of recomputing every norm on every query.
+_UNIT_CACHE: dict[tuple, tuple[np.ndarray, np.ndarray]] = {}
 
 
-def _cosine_distances(
-    embeddings: np.ndarray, target: int, similar_to: int
-) -> np.ndarray:
-    vectors = np.asarray(embeddings, dtype=float)
-    norms = np.linalg.norm(vectors, axis=1)
-    target_norm = max(norms[target], 1e-12)
-    similarity = (vectors @ vectors[target]) / (norms * target_norm)
-    return 1.0 - similarity
+def _unit_vectors(embeddings: np.ndarray) -> np.ndarray:
+    vectors = np.asarray(embeddings, dtype=np.float32)
+    key = (vectors.__array_interface__["data"][0], vectors.shape, vectors.dtype.str)
+    cached = _UNIT_CACHE.get(key)
+    if cached is not None and cached[0] is vectors:
+        return cached[1]
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    units = (vectors / np.maximum(norms, 1e-12)).astype(np.float32, copy=False)
+    if len(_UNIT_CACHE) >= 2:
+        _UNIT_CACHE.clear()
+    _UNIT_CACHE[key] = (vectors, units)
+    return units
+
+
+def _cosine_distances(embeddings: np.ndarray, target: int) -> np.ndarray:
+    units = _unit_vectors(embeddings)
+    distance = 1.0 - units @ units[target]
+    return np.clip(distance, 0.0, 2.0)
 
 
 def execute(
@@ -92,8 +114,10 @@ def execute(
         if positions.size == 0:
             raise FilterError(f"no existe el objeto {similar_to}")
         target = int(positions[0])
-        frame["distance"] = _cosine_distances(embeddings, target, similar_to)
+        frame["distance"] = _cosine_distances(embeddings, target)
         mask &= frame["oid"].to_numpy() != similar_to
+        if "max_distance" in filt:
+            mask &= frame["distance"].to_numpy() <= float(filt["max_distance"])
 
     if "similar_to" in filt:
         # Nearest first: a redundant order_by must not reorder by score.
@@ -104,6 +128,10 @@ def execute(
         order_by = filt["order_by"]
         if order_by not in _ORDER_COLUMNS:
             raise FilterError(f"order_by no permitido: {order_by}")
+        if order_by not in frame.columns:
+            raise FilterError(
+                f"esta ejecución no tiene {order_by}; reejecuta el pipeline"
+            )
         frame = frame[mask].sort_values(
             [order_by, "oid"], ascending=[False, True], kind="mergesort"
         )

@@ -2,19 +2,46 @@ tile:
   size: 512
   overlap: 64
 detect:
-  threshold_sigma: 1.5
+  # Sigma against SEP's local RMS map (err=bkg.rms()).  3.5 keeps the old
+  # operating point: SEP's scalar-err path compared thresh as an absolute
+  # filtered level (~3.5 sigma on 8-bit noise).
+  threshold_sigma: 3.5
   minarea: 5
   background_box: 64
   background_filter: 3
+  # Fraction of the blended flux a branch may keep before SEP merges it back.
+  deblend_cont: 0.005
+  # Second pass for low-surface-brightness objects: smooth first, then require
+  # a higher significance so smoothing noise does not flood the catalogue.
+  diffuse:
+    enabled: true
+    sigma: 2.0
+    threshold_sigma: 5.0
+    minarea: 16
+  # Black padding / no-exposure regions are masked before SEP sees them: a
+  # background fitted across the exposure edge becomes a full-tile stripe.
+  nodata_dilate: 4
+  # A detection spanning this fraction of both tile axes is a background
+  # artifact, not an object.
+  reject_tile_span: 0.8
 filter:
   dedupe_px: 3
   border_px: 8
   flag_border_px: 16
   star_fwhm_ratio: 1.2
   star_flux_peak_factor: 1.3
-  saturation_value: 250
+  # Absolute clipping level in native units.  null = saturation_frac * dtype
+  # ceiling (0.98 * 255 = 250 on 8-bit, 0.98 * 65535 on uint16).
+  saturation_value: null
+  saturation_frac: 0.98
   saturation_drop: 0.05
   saturation_flag: 0.01
+  # Diffraction spikes and reflections are thin, very elongated detections.
+  streak_ratio: 12.0
+  streak_b_max: 8.0
+  streak_a_min: 15.0
+  # The cap keeps the brightest and the largest: ranking only by flux kept
+  # star wings and dropped extended galaxies above max_objects.
   max_objects: 20000
 group:
   # Containment scale over max(kron_radius, footprint radius).  1.0 already
@@ -31,7 +58,7 @@ star:
   # promotes an unlabelled neighbour.  From `rerank_from` on, the tail is
   # ordered by score * (1 - alpha * p_star).  On ranks 51-300 this raised
   # positive density 0.26 -> 0.40 at 20 rows, 10/10 IForest seeds.
-  penalty: false
+  penalty: true
   alpha: 0.5
   rerank_from: 51
 cutout:
@@ -47,12 +74,25 @@ score:
   pca_dims: 32
   lof_k: 20
   iforest_estimators: 200
+  # One seed for PCA and IsolationForest: two unrelated random states made the
+  # score harder to reproduce than the run seed promises.
   iforest_seed: 42
+  # Robust z is clipped here before mapping to [0, 1]; rank normalisation lost
+  # the difference between a 6-sigma and a 12-sigma outlier.
+  z_cap: 5.0
   weights:
     lof: 0.4
     iso: 0.4
     morph: 0.2
   neighbors: 8
+  # "Worth looking at" ordering: large, coloured, structured, non-stellar.
+  # It is a ranking heuristic, not a morphology classifier.
+  interest:
+    extent: 0.45
+    color: 0.25
+    structure: 0.15
+    group: 0.15
+    star_penalty: 0.5
 color:
   threshold: 0.05
 preview:

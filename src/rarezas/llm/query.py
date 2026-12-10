@@ -1,8 +1,7 @@
-"""Natural-language query: model output, validated filter, rows."""
+"""Natural-language query: model output, validated filter, rows, rule fallback."""
 
 from __future__ import annotations
 
-import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +12,7 @@ from .base import FilterError, LLMProvider, ProviderError, QueryError
 from .execute import execute
 from .prompts import QUERY_SYSTEM
 from .registry import record_call
+from .rules import rule_filter
 from .schema import FILTER_SCHEMA, describe, parse_filter
 
 
@@ -23,22 +23,7 @@ class QueryResult:
     rows: pd.DataFrame
     attempts: int
     clarify: str | None
-
-
-# Any of these words already gives the model something concrete to filter, so
-# asking for clarification instead is a wrong answer and deserves the retry.
-_CONCRETE_CUE = re.compile(
-    r"\b(rojo|roja|rojos|rojas|azul|azules|blanco|blanca|blancos|blancas|"
-    r"neutro|neutra|alargad[oa]s?|redond[oa]s?|asim[eé]tric[oa]s?|"
-    r"compact[oa]s?|difus[oa]s?|suave[s]?|eliptic[oa]s?|espirales?|"
-    r"irregular(es)?|izquierd[ao]|derech[oa]|arriba|abajo|esquina|mitad|"
-    r"centro|regi[oó]n|parecid[oa]s?|similares?|puntuaci[oó]n|score)\b|\d",
-    re.IGNORECASE,
-)
-
-
-def _has_concrete_cue(text: str) -> bool:
-    return bool(_CONCRETE_CUE.search(text))
+    source: str = "llm"
 
 
 def _retry_user(text: str, error: str) -> str:
@@ -46,6 +31,26 @@ def _retry_user(text: str, error: str) -> str:
         f"{text}\n\n"
         f"Tu respuesta falló la validación: {error}. "
         "Devuelve solo el JSON corregido."
+    )
+
+
+def _log(
+    results_dir: Path,
+    provider: LLMProvider | None,
+    started: float,
+    *,
+    ok: bool,
+    error: str | None = None,
+    kind: str = "query",
+) -> None:
+    record_call(
+        results_dir,
+        provider=provider.name if provider else "rules",
+        model=provider.model if provider else "rules",
+        kind=kind,
+        latency_s=time.perf_counter() - started,
+        ok=ok,
+        error=error,
     )
 
 
@@ -58,7 +63,13 @@ def answer(
     cfg: dict,
     results_dir: Path,
 ) -> QueryResult:
-    """Turn ``text`` into a validated filter and execute it, retrying once."""
+    """Turn ``text`` into a validated filter and execute it, retrying once.
+
+    A ``clarify`` answer is only accepted when the rule parser cannot derive a
+    filter either; otherwise the model is told to translate it.  If both
+    attempts fail, the deterministic parser is the last resort, so a small or
+    unreachable model degrades to rules instead of an error.
+    """
     user = text
     last_error = ""
     for attempt in (1, 2):
@@ -66,61 +77,54 @@ def answer(
         try:
             raw = provider.generate_structured(QUERY_SYSTEM, user, FILTER_SCHEMA)
             filt = parse_filter(raw, vocab)
-            if "clarify" in filt and _has_concrete_cue(text):
+            if "clarify" in filt:
+                if rule_filter(text, vocab) is None:
+                    _log(results_dir, provider, start, ok=True)
+                    return QueryResult(
+                        interpreted="",
+                        filt=filt,
+                        rows=objects.iloc[0:0].copy(),
+                        attempts=attempt,
+                        clarify=filt["clarify"],
+                    )
                 raise FilterError(
-                    "la consulta menciona una forma, color, zona, número o "
-                    "referencia; traduce eso a filtros en vez de pedir aclaración"
+                    "la consulta contiene un filtro derivable; traduce eso a "
+                    "campos en vez de pedir aclaración"
                 )
-            rows = None if "clarify" in filt else execute(
-                filt, objects, embeddings, cfg
-            )
+            rows = execute(filt, objects, embeddings, cfg)
         except FilterError as exc:
             last_error = str(exc)
-            record_call(
-                results_dir,
-                provider=provider.name,
-                model=provider.model,
-                kind="query",
-                latency_s=time.perf_counter() - start,
-                ok=False,
-                error=last_error,
-            )
+            _log(results_dir, provider, start, ok=False, error=last_error)
             user = _retry_user(text, last_error)
             continue
         except ProviderError as exc:
-            record_call(
-                results_dir,
-                provider=provider.name,
-                model=provider.model,
-                kind="query",
-                latency_s=time.perf_counter() - start,
-                ok=False,
-                error=str(exc),
-            )
+            _log(results_dir, provider, start, ok=False, error=str(exc))
             raise
 
-        record_call(
-            results_dir,
-            provider=provider.name,
-            model=provider.model,
-            kind="query",
-            latency_s=time.perf_counter() - start,
-            ok=True,
-        )
-        if "clarify" in filt:
-            return QueryResult(
-                interpreted="",
-                filt=filt,
-                rows=objects.iloc[0:0].copy(),
-                attempts=attempt,
-                clarify=filt["clarify"],
-            )
+        _log(results_dir, provider, start, ok=True)
         return QueryResult(
             interpreted=describe(filt),
             filt=filt,
             rows=rows,
             attempts=attempt,
             clarify=None,
+        )
+
+    fallback = rule_filter(text, vocab)
+    if fallback is not None:
+        start = time.perf_counter()
+        try:
+            rows = execute(fallback, objects, embeddings, cfg)
+        except FilterError as exc:
+            raise QueryError(f"no se pudo interpretar la consulta: {exc}") from exc
+        _log(results_dir, None, start, ok=True, kind="query_rules")
+        return QueryResult(
+            interpreted=describe(fallback),
+            filt=fallback,
+            rows=rows,
+            attempts=2,
+            clarify=None,
+            source="reglas",
         )
 
     raise QueryError(f"no se pudo interpretar la consulta: {last_error}")

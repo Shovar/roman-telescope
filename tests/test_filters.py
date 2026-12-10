@@ -26,6 +26,30 @@ def test_border_and_saturation_thresholds():
     assert apply_filters(flagged, 512, 512, cfg)["flags"].iloc[0] & 2
 
 
+def test_diffraction_spike_is_dropped():
+    cfg = load_config()
+    base = {"y": [300.], "fwhm": [5.0], "flux": [300.], "peak": [1.0], "npix": [99], "tile_id": [0]}
+    galaxy = pd.DataFrame({**base, "x": [200.], "a": [5.0], "b": [4.0]})
+    spike = pd.DataFrame(
+        {**base, "x": [100.], "fwhm": [24.0], "flux": [100000.0], "peak": [100.0],
+         "a": [100.0], "b": [2.5]}
+    )
+    out = apply_filters(pd.concat([spike, galaxy], ignore_index=True), 512, 512, cfg)
+    assert len(out) == 1 and out["x"].iloc[0] == 200
+
+
+def test_cap_keeps_large_objects_not_only_bright_ones():
+    cfg = load_config()
+    cfg["filter"]["max_objects"] = 2
+    many = pd.DataFrame({
+        "x": [100.0, 200.0, 300.0], "y": [300.0] * 3, "fwhm": [9.0] * 3,
+        "flux": [1000.0, 10.0, 10.0], "peak": [0.01] * 3, "npix": [99, 99, 5000],
+        "area": [99.0, 99.0, 5000.0], "tile_id": [0] * 3,
+    })
+    out = apply_filters(many, 512, 512, cfg)
+    assert 300.0 in set(out["x"])
+
+
 def test_cap_keeps_brightest():
     cfg = load_config()
     cfg["filter"]["max_objects"] = 2

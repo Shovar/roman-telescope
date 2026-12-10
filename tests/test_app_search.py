@@ -99,6 +99,9 @@ def test_unclear_search_does_not_show_unfiltered_objects(synthetic_run, monkeypa
 
 
 def test_search_defaults_to_configured_text_model(synthetic_run, monkeypatch):
+    from app import _models
+
+    _models.clear()
     monkeypatch.setattr(
         "rarezas.llm.catalog.list_models",
         lambda provider, cfg: ["nomic-embed-text:latest", "llama3.2:3b"],
@@ -110,8 +113,16 @@ def test_search_defaults_to_configured_text_model(synthetic_run, monkeypatch):
 
 
 def test_search_uses_selected_provider_and_model(synthetic_run, monkeypatch):
+    from app import _models
+
+    _models.clear()
     seen = []
-    monkeypatch.setattr("rarezas.llm.catalog.list_models", lambda provider, cfg: [])
+    monkeypatch.setattr(
+        "rarezas.llm.catalog.list_models",
+        lambda provider, cfg: (
+            ["github-copilot/claude-sonnet-5"] if provider == "opencode" else []
+        ),
+    )
 
     def provider(cfg, name, model):
         seen.append((name, model))

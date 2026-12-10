@@ -30,6 +30,7 @@ OBJECT_SCHEMA: dict[str, str] = {
     "A": "float32",
     "S": "float32",
     "score": "float32",
+    "interest": "float32",
     "s_lof": "float32",
     "s_iso": "float32",
     "s_morph": "float32",
@@ -52,6 +53,10 @@ OBJECT_SCHEMA: dict[str, str] = {
     "group_best": "int64",
     "display_rank": "int32",
 }
+
+# Columns added after the first runs: their absence is not a stale schema, the
+# app falls back to the score order.  Everything else must be present.
+OPTIONAL_COLUMNS = {"interest"}
 
 INT_DEFAULTS = {
     "child_of": -1,
@@ -120,7 +125,10 @@ def write_objects(df: pd.DataFrame, run) -> None:
 
 def read_objects(run) -> pd.DataFrame:
     df = read_parquet(run.objects)
-    missing = [c for c in OBJECT_SCHEMA if c not in df.columns]
+    missing = [
+        c for c in OBJECT_SCHEMA
+        if c not in df.columns and c not in OPTIONAL_COLUMNS
+    ]
     if missing:
         raise SchemaError(
             f"objects.parquet no tiene las columnas {missing}; reejecuta el pipeline"

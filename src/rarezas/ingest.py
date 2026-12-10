@@ -11,7 +11,7 @@ from PIL import Image
 import yaml
 
 from .config import RunPaths, sha256_file  # noqa: F401  (re-exported per interface)
-from .imageio import load_rgb
+from .imageio import is_fits, load_float, to_display_image
 from .tables import write_parquet
 
 import pandas as pd
@@ -84,11 +84,14 @@ def ingest(
     crop: tuple[int, int, int, int] | None = None,
 ) -> list[Tile]:
     image = Path(image)
-    with Image.open(image) as raw:
-        wcs = _tiff_wcs(raw)
+    wcs = None
+    if not is_fits(image):
+        with Image.open(image) as raw:
+            wcs = _tiff_wcs(raw)
 
-    rgb = load_rgb(image, crop)
-    width, height = rgb.size
+    loaded = load_float(image, crop)
+    width, height = loaded.size
+    rgb = to_display_image(loaded.rgb)
 
     tiles = tile_grid(width, height, cfg["tile"]["size"], cfg["tile"]["overlap"])
     write_parquet(
@@ -107,6 +110,8 @@ def ingest(
             "height": height,
             "crop": list(crop) if crop is not None else None,
             "wcs": wcs,
+            "dtype": loaded.dtype,
+            "ceiling": loaded.ceiling,
             "sha256": sha256_file(image),
         }
     )

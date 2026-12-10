@@ -7,7 +7,7 @@ import unicodedata
 
 from .base import FilterError
 
-ORDER_BY_VALUES = ("score", "ellipticity", "area")
+ORDER_BY_VALUES = ("score", "interest", "ellipticity", "area", "flux", "size")
 COLOR_VALUES = ("rojo", "azul", "blanco")
 COLOR_ALIASES = {value: value for value in COLOR_VALUES} | {"neutro": "blanco"}
 TIPO_VALUES = ("galaxia", "estrella")
@@ -37,9 +37,18 @@ WHITELIST = (
     "A_max",
     "S_min",
     "S_max",
+    "area_min",
+    "area_max",
+    "size_min",
+    "size_max",
+    "flux_min",
+    "flux_max",
+    "saturation_frac_min",
+    "saturation_frac_max",
     "color",
     "region",
     "similar_to",
+    "max_distance",
     "clarify",
 )
 
@@ -56,6 +65,15 @@ NUMERIC_FIELDS: dict[str, tuple[float | None, float | None]] = {
     "A_max": (0.0, None),
     "S_min": (0.0, None),
     "S_max": (0.0, None),
+    "area_min": (0.0, None),
+    "area_max": (0.0, None),
+    "size_min": (0.0, None),
+    "size_max": (0.0, None),
+    "flux_min": (0.0, None),
+    "flux_max": (0.0, None),
+    "saturation_frac_min": (0.0, 1.0),
+    "saturation_frac_max": (0.0, 1.0),
+    "max_distance": (0.0, 2.0),
 }
 
 _VOCAB_PATTERN = "^vocab:[A-Za-zÁÉÍÓÚÜÑáéíóúüñ_ ]+$"
@@ -121,6 +139,14 @@ FILTER_SCHEMA: dict = {
         "A_max": _range_schema("A_max"),
         "S_min": _range_schema("S_min"),
         "S_max": _range_schema("S_max"),
+        "area_min": _range_schema("area_min"),
+        "area_max": _range_schema("area_max"),
+        "size_min": _range_schema("size_min"),
+        "size_max": _range_schema("size_max"),
+        "flux_min": _range_schema("flux_min"),
+        "flux_max": _range_schema("flux_max"),
+        "saturation_frac_min": _range_schema("saturation_frac_min"),
+        "saturation_frac_max": _range_schema("saturation_frac_max"),
         "color": {
             "type": "string",
             "enum": list(COLOR_VALUES),
@@ -154,7 +180,19 @@ FILTER_SCHEMA: dict = {
         "similar_to": {
             "type": "integer",
             "minimum": 1,
-            "description": "oid del objeto de referencia.",
+            "description": (
+                "oid del objeto de referencia. Ordena por distancia coseno "
+                "ascendente; combine con max_distance para limitar el radio."
+            ),
+        },
+        "max_distance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": (
+                "Distancia coseno máxima (0 = idéntico, 2 = opuesto) cuando se "
+                "usa similar_to."
+            ),
         },
         "clarify": {
             "type": "string",
@@ -181,9 +219,18 @@ _DESCRIBE_ORDER = (
     "A_max",
     "S_min",
     "S_max",
+    "area_min",
+    "area_max",
+    "size_min",
+    "size_max",
+    "flux_min",
+    "flux_max",
+    "saturation_frac_min",
+    "saturation_frac_max",
     "color",
     "region",
     "similar_to",
+    "max_distance",
 )
 
 _LABELS = {
@@ -193,6 +240,10 @@ _LABELS = {
     "C": "C",
     "A": "A",
     "S": "S",
+    "area": "área",
+    "size": "tamaño",
+    "flux": "flujo",
+    "saturation_frac": "fracción saturada",
 }
 
 
@@ -345,6 +396,8 @@ def parse_filter(raw: dict, vocab: dict) -> dict:
     # the result by score and hide the nearest neighbours.
     if "similar_to" in resolved:
         resolved.pop("order_by", None)
+    elif "max_distance" in resolved:
+        raise FilterError("max_distance solo tiene sentido con similar_to")
 
     for field, allowed in (("tipo", TIPO_VALUES), ("forma", FORMA_VALUES)):
         if field not in raw:
@@ -360,7 +413,10 @@ def parse_filter(raw: dict, vocab: dict) -> dict:
             else:
                 resolved[name] = min(current, number)
 
-    for family in ("ellipticity", "C", "A", "S", "p_star"):
+    for family in (
+        "ellipticity", "C", "A", "S", "p_star",
+        "area", "size", "flux", "saturation_frac",
+    ):
         low = resolved.get(f"{family}_min")
         high = resolved.get(f"{family}_max")
         if low is not None and high is not None and low > high:
@@ -383,12 +439,22 @@ def describe(filt: dict) -> str:
     elif order_by == "score":
         base = f"las {limit} más raras" if limit else "las más raras"
     else:
-        base = f"los {limit} objetos" if limit else "los objetos"
+        qualifier = {
+            "area": "más grandes",
+            "size": "más grandes",
+            "flux": "más brillantes",
+            "ellipticity": "más alargadas",
+            "interest": "más interesantes",
+        }.get(order_by, f"ordenados por {_LABELS.get(order_by, order_by)}")
+        base = f"los {limit} {qualifier}" if limit else f"los {qualifier}"
 
     conditions: list[str] = []
     if "score_min" in filt:
         conditions.append(f"score ≥ {_fmt(filt['score_min'])}")
-    for family in ("ellipticity", "C", "A", "S", "p_star"):
+    for family in (
+        "ellipticity", "C", "A", "S", "p_star",
+        "area", "size", "flux", "saturation_frac",
+    ):
         low = filt.get(f"{family}_min")
         high = filt.get(f"{family}_max")
         label = _LABELS[family]
@@ -398,6 +464,8 @@ def describe(filt: dict) -> str:
             conditions.append(f"{label} ≥ {_fmt(low)}")
         elif high is not None:
             conditions.append(f"{label} ≤ {_fmt(high)}")
+    if "max_distance" in filt:
+        conditions.append(f"distancia ≤ {_fmt(filt['max_distance'])}")
     if "color" in filt:
         conditions.append(f"color {filt['color']}")
     if "region" in filt:

@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from rarezas.config import load_config
-from rarezas.score import score_all
+from rarezas.score import interest_scores, score_all
 from support import make_objects
 
 
@@ -40,6 +40,22 @@ def test_weights_and_normalization():
         assert out[col].between(0, 1).all()
     assert len(out.neighbors.iloc[0]) == 8 and len(out.neighbor_dist.iloc[0]) == 8
     assert out.oid.iloc[0] not in out.neighbors.iloc[0]
+
+
+def test_interest_prefers_large_coloured_non_stellar():
+    objects = pd.DataFrame(
+        {
+            "npix": [40, 20000, 50000],
+            "color_index": [0.0, 0.9, 0.1],
+            "A": [0.1, 0.9, 0.1],
+            "ellipticity": [0.05, 0.7, 0.05],
+            "group_size": [1, 1, 1],
+            "p_star": [np.nan, np.nan, 0.9],
+        }
+    )
+    score = interest_scores(objects, load_config())
+    assert score[1] > score[0]
+    assert score[2] < score[1]
 
 
 def test_deterministic():

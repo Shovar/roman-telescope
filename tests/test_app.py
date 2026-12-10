@@ -11,6 +11,19 @@ from rarezas.tables import SchemaError, read_parquet, write_parquet
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
+def test_view_order_prefers_interest_and_falls_back_to_score():
+    import pandas as pd
+    from app import _order_view
+
+    rows = pd.DataFrame(
+        {"oid": [1, 2, 3], "score": [0.9, 0.5, 0.1], "interest": [0.2, 0.95, 0.1]}
+    )
+    assert list(_order_view(rows, "Interés")["oid"]) == [2, 1, 3]
+    assert list(_order_view(rows, "Rareza")["oid"]) == [1, 2, 3]
+    old = rows.drop(columns=["interest"])
+    assert list(_order_view(old, "Interés")["oid"]) == [1, 2, 3]
+
+
 def test_marker_scale_is_bounded():
     for score in (0.0, 0.5, 1.0):
         assert all(0 <= channel <= 255 for channel in marker_color(score))

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import rankdata
 from sklearn.decomposition import PCA
 from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor, NearestNeighbors
@@ -20,15 +19,20 @@ def robust_z(values: np.ndarray) -> np.ndarray:
     return (arr - median) / scale
 
 
-def rank_normalize(values: np.ndarray) -> np.ndarray:
-    arr = np.asarray(values, dtype=float)
-    n = arr.size
-    if n == 0:
-        return arr
-    if n == 1:
-        return np.zeros(1, dtype=float)
-    ranks = rankdata(arr, method="average")
-    return (ranks - 1.0) / (n - 1.0)
+def capped_scale(values: np.ndarray, cap: float = 5.0, absolute: bool = False) -> np.ndarray:
+    """Robust z-score mapped to [0, 1] with a hard cap.
+
+    Rank normalisation made every outlier equally extreme; a 6-sigma object and
+    a 12-sigma one both ended at 1.0.  Keeping the z magnitude until ``cap``
+    preserves that difference while stopping one pathological object from
+    dominating the weighted sum.
+    """
+    z = np.asarray(robust_z(values), dtype=float)
+    if absolute:
+        z = np.abs(z)
+    else:
+        z = np.clip(z, 0.0, None)
+    return np.clip(z, 0.0, float(cap)) / float(cap)
 
 
 def _lof_scores(x: np.ndarray, k: int) -> np.ndarray:
@@ -46,27 +50,85 @@ def _iso_scores(x: np.ndarray, cfg: dict) -> np.ndarray:
     if n < 3:
         return np.zeros(n)
     components = max(1, min(int(cfg["score"]["pca_dims"]), n - 1, x.shape[1]))
-    reduced = PCA(n_components=components, random_state=42).fit_transform(x)
+    seed = int(cfg["score"]["iforest_seed"])
+    reduced = PCA(n_components=components, random_state=seed).fit_transform(x)
     forest = IsolationForest(
         n_estimators=int(cfg["score"]["iforest_estimators"]),
-        random_state=int(cfg["score"]["iforest_seed"]),
+        random_state=seed,
         n_jobs=1,
     )
     forest.fit(reduced)
     return -forest.score_samples(reduced)
 
 
-def _morph_scores(objects: pd.DataFrame) -> np.ndarray:
+def _morph_scores(objects: pd.DataFrame, cap: float) -> np.ndarray:
     n = len(objects)
     if n == 0:
         return np.zeros(0)
     stacked = []
     for column in MORPH_COLUMNS:
         if column in objects:
-            stacked.append(np.abs(robust_z(objects[column].to_numpy(dtype=float))))
+            stacked.append(
+                capped_scale(objects[column].to_numpy(dtype=float), cap, absolute=True)
+            )
     if not stacked:
         return np.zeros(n)
     return np.max(np.vstack(stacked), axis=0)
+
+
+def _percentile(values: np.ndarray) -> np.ndarray:
+    return pd.Series(np.asarray(values, dtype=float)).rank(pct=True).to_numpy(dtype=float)
+
+
+def interest_scores(objects: pd.DataFrame, cfg: dict) -> np.ndarray:
+    """Heuristic "worth looking at" score from measured features.
+
+    Large, coloured and structured objects rank above small, colourless,
+    circular detections, and likely stars are demoted.  This is an ordering
+    heuristic for visual review, not a morphology classifier: it does not
+    distinguish a spiral from an elliptical or detect lens arcs.
+    """
+    n = len(objects)
+    if n == 0:
+        return np.zeros(0, dtype=np.float32)
+    ic = cfg["score"].get("interest", {})
+    extent_source = objects["npix"] if "npix" in objects else objects["area"]
+    extent = _percentile(np.log1p(extent_source.fillna(0).to_numpy(dtype=float)))
+    if "color_index" in objects:
+        color = _percentile(objects["color_index"].abs().fillna(0).to_numpy(dtype=float))
+    else:
+        color = np.full(n, 0.5)
+    if {"A", "ellipticity"}.issubset(objects.columns):
+        structure = _percentile(
+            objects["A"].fillna(0).clip(lower=0).to_numpy(dtype=float)
+            + objects["ellipticity"].fillna(0).clip(lower=0).to_numpy(dtype=float)
+        )
+    else:
+        structure = np.full(n, 0.5)
+    if "group_size" in objects:
+        group = _percentile(np.log1p(objects["group_size"].fillna(1).to_numpy(dtype=float)))
+    else:
+        group = np.zeros(n)
+    p_star = (
+        objects["p_star"].fillna(0).clip(0, 1).to_numpy(dtype=float)
+        if "p_star" in objects
+        else np.zeros(n)
+    )
+    base = (
+        float(ic.get("extent", 0.45)) * extent
+        + float(ic.get("color", 0.25)) * color
+        + float(ic.get("structure", 0.15)) * structure
+        + float(ic.get("group", 0.15)) * group
+    )
+    penalty = float(ic.get("star_penalty", 0.5))
+    return np.clip(base * (1.0 - penalty * p_star), 0.0, 1.0).astype(np.float32)
+
+
+def attach_interest(objects: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Add the visual-interest ordering score (needs p_star/group columns)."""
+    out = objects.copy()
+    out["interest"] = interest_scores(out, cfg)
+    return out
 
 
 def _neighbors(x: np.ndarray, oids: np.ndarray, count: int):
@@ -104,13 +166,14 @@ def score_all(objects: pd.DataFrame, embeddings: np.ndarray, cfg: dict) -> pd.Da
         return out
 
     sc = cfg["score"]
+    cap = float(sc.get("z_cap", 5.0))
     lof_raw = _lof_scores(x, int(sc["lof_k"]))
     iso_raw = _iso_scores(x, cfg)
-    morph_raw = _morph_scores(out)
+    morph_raw = _morph_scores(out, cap)
 
-    out["s_lof"] = rank_normalize(lof_raw)
-    out["s_iso"] = rank_normalize(iso_raw)
-    out["s_morph"] = rank_normalize(morph_raw)
+    out["s_lof"] = capped_scale(lof_raw, cap)
+    out["s_iso"] = capped_scale(iso_raw, cap)
+    out["s_morph"] = morph_raw
 
     weights = sc["weights"]
     out["score"] = (

@@ -37,6 +37,7 @@ CATEGORIES = frozenset(
         "anillo",
         "anillo-posible",
         "difusa",
+        "interesante",
         "estrella",
         "ruido",
         "duplicado",
@@ -57,6 +58,7 @@ POSITIVE_CATEGORIES = frozenset(
         "compacta",
         "anillo",
         "anillo-posible",
+        "interesante",
     }
 )
 

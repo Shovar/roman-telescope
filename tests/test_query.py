@@ -87,6 +87,25 @@ def test_clarify_is_retried_when_the_query_has_a_concrete_cue(
     assert len(res.rows) == 5
 
 
+def test_rule_fallback_after_two_bad_attempts(
+    objects_fixture, embeddings_fixture, cfg_fixture, tmp_path
+):
+    provider = FakeProvider(['{"nope":1}', '{"sort_by":"score"}'])
+    res = answer(
+        "objetos rojos",
+        provider,
+        objects_fixture,
+        embeddings_fixture,
+        VOCAB,
+        cfg_fixture,
+        tmp_path,
+    )
+    assert res.source == "reglas"
+    assert res.filt == {"color": "rojo", "order_by": "score"}
+    assert len(res.rows) and (res.rows["color_index"] > 0.05).all()
+    assert provider.calls == 2
+
+
 def test_every_attempt_is_logged(
     objects_fixture, embeddings_fixture, cfg_fixture, tmp_path
 ):

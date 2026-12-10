@@ -10,6 +10,7 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
+import pandas as pd
 
 from .config import RunPaths, load_run, new_run
 from .cutout import cutout_all
@@ -19,7 +20,7 @@ from .filtering import apply_filters, assign_oids, dedupe
 from .grouping import add_group_scores, containment_groups
 from .ingest import Tile, ingest
 from .morph import morph_all
-from .score import score_all
+from .score import attach_interest, score_all
 from .star import attach_p_star, load_reference, rerank_evidence, star_probability
 from .tables import read_objects, read_parquet, write_objects
 
@@ -190,10 +191,24 @@ def run_pipeline(
                 raise PipelineError("ejecuta antes embed")
             current = read_objects(run)
             scored = score_all(current, np.load(run.embeddings), cfg)
-            reference = cfg["star"].get("reference")
+            # Labels written from the app live in the run.  They are added to
+            # the configured reference rather than replacing it: one review
+            # click must not throw away a curated set (p_star needs at least
+            # two stars and two galaxies to say anything at all).
+            sources = []
+            configured = cfg["star"].get("reference")
+            if configured:
+                sources.append(Path(configured))
+            local_labels = run.root / "labels.csv"
+            if local_labels.exists():
+                sources.append(local_labels)
+            labels = (
+                pd.concat([load_reference(path) for path in sources], ignore_index=True)
+                if sources
+                else None
+            )
             stars = 0.0
-            if reference:
-                labels = load_reference(Path(reference))
+            if labels is not None and not labels.empty:
                 p_star = star_probability(
                     scored,
                     np.load(run.embeddings),
@@ -204,7 +219,8 @@ def run_pipeline(
                 scored = attach_p_star(scored, p_star)
                 stars = float(np.mean(p_star))
             scored = add_group_scores(scored)
-            if reference and bool(cfg["star"].get("penalty")):
+            scored = attach_interest(scored, cfg)
+            if labels is not None and not labels.empty and bool(cfg["star"].get("penalty")):
                 scored = rerank_evidence(
                     scored,
                     alpha=float(cfg["star"].get("alpha", 0.5)),
