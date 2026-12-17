@@ -1,6 +1,6 @@
 # Roman Telescope - Findings
 
-<video src="https://cdn.jsdelivr.net/gh/Shovar/roman-telescope@main/docs/media/RomanTelescope.mp4" controls muted loop playsinline width="100%"></video>
+https://github.com/user-attachments/assets/a438fa99-33e7-40d6-adea-7521b50498f0
 
 [See full size video](https://cdn.jsdelivr.net/gh/Shovar/roman-telescope@main/docs/media/RomanTelescope.mp4)
 
