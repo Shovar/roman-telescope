@@ -2,8 +2,6 @@
 
 https://github.com/user-attachments/assets/a438fa99-33e7-40d6-adea-7521b50498f0
 
-[See full size video](https://cdn.jsdelivr.net/gh/Shovar/roman-telescope@main/docs/media/RomanTelescope.mp4)
-
 Local prototype for detecting objects and exploring galactic structures in astronomical images. Processes an image by tiles and classifies each cutout with Zoobot. Includes a Streamlit app to browse classifications and query the catalog in natural language with a swappable LLM (any OpenAI-compatible server, e.g., Ollama, or the OpenCode CLI).
 
 This is a personal prototype, not a product: no API, no multi-user support, and all state lives in files inside `runs/`.
